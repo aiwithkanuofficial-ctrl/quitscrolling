@@ -1,0 +1,592 @@
+Build a production-ready React Native (Expo) mobile app called **QuitScrolling** — a social challenge platform where users stake real money on quitting social media apps for a set number of days. Participants who complete the challenge without violations qualify to split the shared prize pool. Inspired by Steppa (step-challenge app) but built for social media detox.
+
+---
+
+## TECH STACK
+
+| Layer | Technology |
+|---|---|
+| Framework | React Native + Expo SDK 51 |
+| Navigation | Expo Router (file-based routing) |
+| State Management | Zustand |
+| Backend / DB | Supabase (PostgreSQL + Auth + Storage + Realtime) |
+| Payments | Stripe React Native SDK + Stripe Connect |
+| Notifications | Expo Notifications |
+| Animations | React Native Reanimated 3 + Moti |
+| UI Components | Custom — no UI libraries (build from scratch) |
+| Icons | Expo Vector Icons (Ionicons) |
+| Screen Time (iOS) | expo-screen-time (or native module via Expo Modules API using Apple's FamilyControls + DeviceActivity + ManagedSettings frameworks) |
+| Digital Wellbeing (Android) | Native module via Expo Modules API using UsageStatsManager |
+| Image Upload | Expo Image Picker + Supabase Storage |
+| Charts | Victory Native XL |
+
+---
+
+## APP NAME & BRANDING
+
+- **App name:** QuitScroll
+- **Tagline:** "Quit scrolling. Get paid."
+- **Bundle ID:** com.quitscrolling.app
+- **Color palette:**
+  - Background: #0A0A0F (near black)
+  - Primary accent: #BFFF00 (electric lime/yellow-green)
+  - Secondary: #1A1A2E (deep navy card)
+  - Text primary: #FFFFFF
+  - Text secondary: #8888AA
+  - Danger/flag: #FF4444
+  - Success: #00E676
+- **Font:** Use `expo-font` to load:
+  - Display: Syne Bold (headings, numbers)
+  - Body: DM Sans (body text, labels)
+- **Design language:** Dark, premium, minimal. Think Robinhood meets Bereal. Lime accents on dark backgrounds. Rounded cards (radius 20). Bold numbers. No gradients except on CTAs.
+
+---
+
+## FOLDER STRUCTURE
+
+```
+quitscroll/
+├── app/                        # Expo Router screens
+│   ├── (auth)/
+│   │   ├── welcome.tsx
+│   │   ├── login.tsx
+│   │   └── signup.tsx
+│   ├── (onboarding)/
+│   │   ├── profile-setup.tsx
+│   │   ├── select-apps.tsx
+│   │   └── connect-payment.tsx
+│   ├── (tabs)/
+│   │   ├── _layout.tsx         # Bottom tab navigator
+│   │   ├── home.tsx            # Dashboard
+│   │   ├── challenges.tsx      # Browse challenges
+│   │   ├── leaderboard.tsx
+│   │   └── wallet.tsx
+│   ├── challenge/
+│   │   ├── [id].tsx            # Challenge detail
+│   │   ├── create.tsx          # Create challenge
+│   │   └── checkin/[id].tsx    # Daily check-in
+│   ├── profile/
+│   │   └── [username].tsx
+│   └── _layout.tsx
+├── components/
+│   ├── ui/                     # Base components (Button, Card, Badge, Avatar, Input, Sheet)
+│   ├── challenges/             # ChallengeCard, ChallengeList, PrizePoolCounter
+│   ├── checkin/                # CheckinCamera, BuddyConfirm, StreakBar
+│   ├── wallet/                 # WalletCard, TransactionItem
+│   └── leaderboard/            # LeagueCard, RankRow
+├── lib/
+│   ├── supabase.ts
+│   ├── stripe.ts
+│   └── screentime.ts           # Abstraction over iOS/Android native modules
+├── stores/
+│   ├── authStore.ts
+│   ├── challengeStore.ts
+│   └── walletStore.ts
+├── hooks/
+│   ├── useScreenTime.ts
+│   ├── useChallenges.ts
+│   └── useWallet.ts
+├── modules/
+│   ├── screen-time/            # Expo native module for iOS FamilyControls
+│   └── digital-wellbeing/     # Expo native module for Android UsageStats
+└── constants/
+    ├── apps.ts                 # Social media app list with icons/bundle IDs
+    └── theme.ts
+```
+
+---
+
+## SUPABASE DATABASE SCHEMA
+
+```sql
+-- Users
+create table users (
+  id uuid primary key references auth.users,
+  username text unique not null,
+  display_name text,
+  avatar_url text,
+  trust_score integer default 100,
+  stripe_customer_id text,
+  stripe_account_id text,
+  created_at timestamptz default now()
+);
+
+-- Challenges
+create table challenges (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  creator_id uuid references users(id),
+  duration_days integer not null,       -- 1, 3, 7, 14, 30
+  entry_fee_cents integer not null,     -- 200, 500, 1000, 2500, 5000
+  target_apps text[] not null,          -- ['instagram','tiktok','twitter']
+  status text default 'upcoming',       -- upcoming | active | completed
+  type text default 'public',           -- public | private | solo
+  invite_code text unique,
+  start_date timestamptz,
+  end_date timestamptz,
+  prize_pool_cents integer default 0,
+  platform_fee_pct integer default 10,
+  created_at timestamptz default now()
+);
+
+-- Participants
+create table challenge_participants (
+  id uuid primary key default gen_random_uuid(),
+  challenge_id uuid references challenges(id),
+  user_id uuid references users(id),
+  buddy_id uuid references users(id),
+  status text default 'active',         -- active | qualified | disqualified
+  streak_days integer default 0,
+  joined_at timestamptz default now(),
+  unique(challenge_id, user_id)
+);
+
+-- Daily Check-ins
+create table daily_checkins (
+  id uuid primary key default gen_random_uuid(),
+  participant_id uuid references challenge_participants(id),
+  checkin_date date not null,
+  screenshot_url text,
+  buddy_confirmed boolean,
+  flags_count integer default 0,
+  created_at timestamptz default now(),
+  unique(participant_id, checkin_date)
+);
+
+-- Wallets
+create table wallets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid unique references users(id),
+  balance_cents integer default 0,
+  pending_cents integer default 0,
+  total_earned_cents integer default 0
+);
+
+-- Transactions
+create table transactions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references users(id),
+  type text not null,                   -- entry_fee | winnings | withdrawal | refund
+  amount_cents integer not null,
+  challenge_id uuid references challenges(id),
+  stripe_payment_intent_id text,
+  created_at timestamptz default now()
+);
+
+-- Leagues
+create table user_leagues (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references users(id),
+  league text default 'stone',          -- stone | bronze | silver | gold | diamond
+  clean_days_this_week integer default 0,
+  week_start date
+);
+
+-- Follows
+create table follows (
+  follower_id uuid references users(id),
+  following_id uuid references users(id),
+  primary key (follower_id, following_id)
+);
+```
+
+---
+
+## SCREEN-BY-SCREEN SPEC
+
+### AUTH SCREENS
+
+**welcome.tsx**
+- Full screen dark background
+- QuitScroll logo (lime Q icon + wordmark)
+- Tagline: "Quit scrolling. Get paid."
+- Two buttons: "Create Account" (lime filled) + "Log In" (outline)
+- Small text: social media app icons floating/fading in background (decorative)
+
+**login.tsx / signup.tsx**
+- Email + password fields
+- Google Sign-In button
+- On signup: trigger onboarding flow after email verification
+
+---
+
+### ONBOARDING (3 steps, progress bar at top)
+
+**Step 1 — profile-setup.tsx**
+- Avatar picker (camera or gallery via expo-image-picker)
+- Username field (real-time availability check against Supabase)
+- Display name field
+
+**Step 2 — select-apps.tsx**
+- Title: "What are you quitting?"
+- Grid of social media app tiles (each with real app icon, name):
+  - Instagram, TikTok, Twitter/X, YouTube, Facebook, Snapchat, Reddit, LinkedIn, Pinterest, BeReal
+- Multi-select with lime checkmark on selection
+- User must pick at least 1
+- Store selection in user preferences
+
+**Step 3 — connect-payment.tsx**
+- Stripe payment method setup (card via Stripe React Native SDK)
+- Explain: "Required to join paid challenges. You're never charged without joining."
+- "Skip for now" option (limits to solo/free challenges)
+
+---
+
+### BOTTOM TAB NAVIGATOR
+
+4 tabs with custom icons:
+1. **Home** (house icon) — Dashboard
+2. **Challenges** (trophy icon) — Browse & Create
+3. **Leaderboard** (bar chart icon)
+4. **Wallet** (wallet icon)
+
+Tab bar: dark bg, lime active indicator dot under icon, no labels (clean look)
+
+---
+
+### HOME TAB — Dashboard (home.tsx)
+
+Sections (scrollable):
+
+**1. Header**
+- "Good morning, [name] 👋" 
+- Trust score pill (green/yellow/red based on score)
+- Notification bell icon
+
+**2. Active Challenge Card** (if user is in a challenge)
+- Challenge name
+- Large countdown timer: "4 days 12 hrs left"
+- Streak bar: day indicators (✓ done / ○ today / • upcoming)
+- Prize pool: "$247 pool" (live updating via Supabase Realtime)
+- Big lime button: "Check In Today" (pulses if not done yet today)
+
+**3. Your Stats Row**
+- 3 cards: Total Earned | Challenges Won | Longest Streak
+
+**4. Activity Feed**
+- Real-time feed of events:
+  - "[User] just completed a 7-day detox 🎉"
+  - "[User] joined the $10 · 14-day challenge"
+  - "Prize pool for 30-day challenge hit $500!"
+
+**5. Recommended Challenges**
+- Horizontal scroll of ChallengeCard components
+- Each card shows: prize pool, entry fee, duration, participants count, days left
+
+---
+
+### CHALLENGES TAB (challenges.tsx)
+
+**Top section:**
+- "Create Challenge" button (+ icon, lime)
+- Filter pills: All | Today | This Week | Friends Only
+
+**Challenge list:**
+- ChallengeCard for each:
+  - Prize pool (large, lime, Syne font)
+  - Entry fee badge
+  - Duration badge
+  - Apps being avoided (small app icons row)
+  - Participants count + avatar stack
+  - "Join" button
+
+**Challenge Detail Screen — challenge/[id].tsx**
+- Header: challenge title, status badge
+- Prize pool counter (animating live)
+- Entry fee + duration + target apps
+- Participant list with avatars and streak days
+- Countdown timer (large)
+- Rules section
+- "Join Challenge" CTA → Stripe payment sheet → confirmation
+- If already joined: show your check-in status + buddy info
+
+**Create Challenge Screen — challenge/create.tsx**
+- Title input
+- Duration selector (pill buttons: 1d / 3d / 7d / 14d / 30d)
+- Entry fee selector ($2 / $5 / $10 / $25 / $50 / Free)
+- Apps to avoid (same multi-select as onboarding)
+- Type toggle: Public / Private / Solo
+- If private: auto-generates invite code
+- Start date picker (now or scheduled)
+- Preview card → "Create & Publish" button → Stripe holds entry fee
+
+---
+
+### DAILY CHECK-IN SCREEN — checkin/[id].tsx
+
+This is the core verification flow. Steps:
+
+**Step 1 — Self Declaration**
+- "Day [X] Check-in"
+- Big toggle: "I stayed clean today ✓"
+- Target apps listed with icons
+
+**Step 2 — Screenshot Proof**
+- Instruction: "Take a screenshot of your Screen Time / Digital Wellbeing report showing 0 min on [apps]"
+- iOS: "Go to Settings → Screen Time → [App] → Show today's data, screenshot it"
+- Android: "Go to Digital Wellbeing → Dashboard → screenshot it"
+- Upload button → expo-image-picker → upload to Supabase Storage
+- Preview uploaded screenshot
+
+**Step 3 — Buddy Confirmation** (if buddy assigned)
+- "Notifying your buddy to confirm..."
+- Show buddy's avatar + name
+- Status: Pending / Confirmed / Flagged
+
+**Completion:**
+- Streak animation (lime ring fills around day count)
+- "Day [X] complete! Keep going 🔥"
+
+---
+
+### LEADERBOARD TAB (leaderboard.tsx)
+
+**Top section: League Card**
+- Current league badge (Stone/Bronze/Silver/Gold/Diamond with icon)
+- Progress bar to next league
+- "X clean days this week to promote"
+
+**Tab switcher:** Global | Friends | My History
+
+**Rank list:**
+- Rank number | Avatar | Username | Clean Days | Earned badge
+- Current user row highlighted in lime
+
+**Records section (bottom):**
+- 🏆 Most earned: [user] — $340
+- 🔥 Longest streak: [user] — 28 days
+- 👥 Most challenges won: [user] — 12
+
+---
+
+### WALLET TAB (wallet.tsx)
+
+**Balance card:**
+- Available balance (large Syne font, lime)
+- Pending earnings (with info tooltip: "Released when challenge ends")
+- "Withdraw" button → Stripe Connect payout sheet
+
+**Quick stats row:**
+- Total earned | Total staked | Net profit/loss
+
+**Transaction history:**
+- Filterable list (All / Entries / Winnings / Withdrawals)
+- Each row: icon + description + amount (green for in, red for out) + date
+
+---
+
+### USER PROFILE — profile/[username].tsx
+
+- Avatar, display name, username, trust score
+- Follow / Unfollow button
+- Stats: Challenges Won | Total Earned | Current Streak | Member since
+- League badge
+- Challenge history list (completed challenges with outcome)
+
+---
+
+## VERIFICATION NATIVE MODULES
+
+### iOS — Screen Time Module (modules/screen-time/)
+
+Build an Expo Native Module using Swift that wraps:
+- `FamilyControls` framework — request authorization
+- `DeviceActivity` framework — monitor app usage and fire callbacks when selected apps are opened
+- `ManagedSettings` framework — optionally block selected apps during challenge
+
+Exposed JS API:
+```typescript
+// Request Screen Time permission
+requestAuthorization(): Promise<'authorized' | 'denied'>
+
+// Start monitoring selected apps (by bundle ID)
+startMonitoring(appBundleIds: string[], challengeId: string): Promise<void>
+
+// Get usage minutes for selected apps today
+getUsageToday(appBundleIds: string[]): Promise<Record<string, number>>
+
+// Stop monitoring
+stopMonitoring(challengeId: string): Promise<void>
+
+// Event: fires when user opens a monitored app
+onViolationDetected(callback: (bundleId: string) => void): void
+```
+
+When a violation is detected:
+- Send event to JS layer
+- JS layer calls Supabase to flag the check-in
+- Show in-app warning: "⚠️ You opened [app] — your buddy has been notified"
+
+### Android — Digital Wellbeing Module (modules/digital-wellbeing/)
+
+Build an Expo Native Module using Kotlin that wraps:
+- `UsageStatsManager` — query per-app usage time
+- `AppOpsManager` — check if usage access is granted
+- Background service that checks usage every hour
+
+Exposed JS API:
+```typescript
+// Check if usage access is granted
+hasUsageAccess(): Promise<boolean>
+
+// Open system settings to grant usage access
+openUsageAccessSettings(): void
+
+// Get usage minutes for selected apps today
+getUsageToday(packageNames: string[]): Promise<Record<string, number>>
+
+// Start background monitoring (WorkManager)
+startMonitoring(packageNames: string[], challengeId: string): Promise<void>
+
+// Stop monitoring
+stopMonitoring(challengeId: string): Promise<void>
+```
+
+Android violation check:
+- WorkManager job runs every 60 minutes
+- If any target app has usage > 0 minutes today, send violation event
+- Update Supabase + notify buddy
+
+---
+
+## SOCIAL MEDIA APP REGISTRY (constants/apps.ts)
+
+```typescript
+export const SOCIAL_APPS = [
+  { id: 'instagram', name: 'Instagram', ios: 'com.burbn.instagram', android: 'com.instagram.android', color: '#E1306C' },
+  { id: 'tiktok', name: 'TikTok', ios: 'com.zhiliaoapp.musically', android: 'com.zhiliaoapp.musically', color: '#010101' },
+  { id: 'twitter', name: 'Twitter/X', ios: 'com.atebits.Tweetie2', android: 'com.twitter.android', color: '#1DA1F2' },
+  { id: 'youtube', name: 'YouTube', ios: 'com.google.ios.youtube', android: 'com.google.android.youtube', color: '#FF0000' },
+  { id: 'facebook', name: 'Facebook', ios: 'com.facebook.Facebook', android: 'com.facebook.katana', color: '#1877F2' },
+  { id: 'snapchat', name: 'Snapchat', ios: 'com.toyopagroup.picaboo', android: 'com.snapchat.android', color: '#FFFC00' },
+  { id: 'reddit', name: 'Reddit', ios: 'com.reddit.Reddit', android: 'com.reddit.frontpage', color: '#FF4500' },
+  { id: 'pinterest', name: 'Pinterest', ios: 'pinterest', android: 'com.pinterest', color: '#E60023' },
+  { id: 'linkedin', name: 'LinkedIn', ios: 'com.linkedin.LinkedIn', android: 'com.linkedin.android', color: '#0A66C2' },
+  { id: 'bereal', name: 'BeReal', ios: 'AlexisBarreyat.BeReal', android: 'com.bereal.ft', color: '#000000' },
+];
+```
+
+---
+
+## PUSH NOTIFICATIONS (Expo Notifications)
+
+Schedule these notifications:
+
+| Trigger | Message |
+|---|---|
+| Daily 8am (if not checked in) | "🌅 Day [X] check-in waiting — keep your streak alive!" |
+| Challenge starts | "🚀 Your [X]-day challenge just started. Stay clean!" |
+| Buddy flags user | "⚠️ Your buddy flagged today's check-in. Open app to respond." |
+| Prize pool milestone | "💰 Your challenge pool just hit $[amount]!" |
+| Challenge completed (won) | "🎉 You did it! $[amount] added to your wallet." |
+| League promotion | "⬆️ You've been promoted to [League]!" |
+| Streak milestone | "🔥 [X]-day streak! You're on fire." |
+
+---
+
+## STRIPE INTEGRATION
+
+### Entry Fee Flow
+1. User taps "Join Challenge"
+2. Show Stripe Payment Sheet (pre-built UI)
+3. On success: create `challenge_participants` row + `transactions` row (entry_fee)
+4. Add entry fee (minus platform 10%) to `challenges.prize_pool_cents`
+5. Stripe holds funds in platform account
+
+### Payout Flow (when challenge ends)
+1. Supabase Edge Function runs at challenge `end_date`
+2. Counts qualified participants (status = 'qualified')
+3. Distributes `prize_pool_cents` equally via Stripe Connect transfers
+4. Updates `wallets` and `transactions` for each winner
+5. Sends push notification to all winners
+
+### Withdrawal
+1. User taps Withdraw in wallet
+2. Stripe Connect payout to linked bank account / debit card
+3. Minimum withdrawal: $5
+4. Processing time: 2-3 business days
+
+---
+
+## BUDDY SYSTEM MECHANICS
+
+- When joining a challenge, user can optionally assign a buddy
+- Buddy must be a QuitScroll user (search by username) or invite via link
+- Buddy receives daily push: "[User] submitted their check-in — confirm or flag?"
+- Buddy sees the submitted screenshot
+- Buddy taps: ✅ Looks clean | 🚩 I saw them on [app]
+- 2 flags in a challenge = disqualified from prize pool
+- Buddy does NOT lose money if they flag incorrectly (no penalty)
+- Trust score system:
+  - +2 trust per completed day
+  - +10 trust per completed challenge
+  - -15 trust per disqualification
+  - -5 trust per flag received
+
+---
+
+## ANIMATIONS & MICRO-INTERACTIONS
+
+Use React Native Reanimated 3 + Moti for:
+
+- **Prize pool counter:** Number animates up in real-time as new participants join (Supabase Realtime subscription)
+- **Streak bar:** Each day node fills with lime when checked in (spring animation)
+- **Check-in completion:** Confetti burst (use `react-native-confetti-cannon`) + circle pulse
+- **League promotion:** Full screen animation with league badge scaling up
+- **Tab bar:** Active tab icon bounces on press
+- **Cards:** Subtle scale-down on press (0.97)
+- **Bottom sheet:** Smooth spring entry for join/create flows
+- **Number counters:** Wallet balance, prize pool — always animate when value changes
+
+---
+
+## IMPORTANT IMPLEMENTATION NOTES
+
+1. **Screen Time loophole mitigation:** If iOS Screen Time permission is revoked mid-challenge (user turns off your app's access), detect this in `AppState` change handler and immediately flag the participant + notify buddy.
+
+2. **No real money in MVP:** Use Stripe test mode keys. All amounts are test transactions. Add "TEST MODE" banner in wallet screen.
+
+3. **Seed data:** Create a Supabase seed script with:
+   - 5 fake users with avatars and stats
+   - 3 active public challenges (7-day $10, 14-day $25, 3-day $5)
+   - Fake transaction history
+
+4. **Offline handling:** Cache active challenge state locally with AsyncStorage. Check-ins can be drafted offline and submitted when connection restores.
+
+5. **Privacy:** Never store raw screenshot images longer than 7 days after challenge ends. Add privacy policy screen.
+
+6. **App Store compliance:** 
+   - The prize pool model must be framed as "skill-based challenge" not gambling
+   - Add T&C screen during onboarding
+   - No penalties for losing (users simply don't qualify for payout — like Steppa)
+
+7. **Android minimum API:** Target API 26+ for UsageStatsManager
+
+8. **iOS minimum:** iOS 16+ for full FamilyControls support
+
+---
+
+## BUILD ORDER
+
+Build in this exact order:
+
+1. Supabase project setup + schema migration
+2. Expo project init + folder structure + theme constants
+3. Auth screens (welcome, login, signup)
+4. Onboarding flow (3 steps)
+5. Bottom tab navigator + placeholder screens
+6. Home dashboard (static first, then live data)
+7. Challenge list + Challenge detail screens
+8. Create challenge flow + Stripe payment
+9. Daily check-in screen
+10. Leaderboard + leagues
+11. Wallet + transactions + withdrawal
+12. User profile screen
+13. iOS Screen Time native module
+14. Android Digital Wellbeing native module
+15. Push notifications
+16. Buddy system
+17. Supabase Realtime (prize pool live updates, activity feed)
+18. Animations pass (add all micro-interactions)
+19. Seed data script
+20. Final polish (error states, loading skeletons, empty states)
