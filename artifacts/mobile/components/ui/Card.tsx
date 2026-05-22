@@ -1,59 +1,52 @@
-import React from 'react';
-import { Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useRef } from 'react';
+import { Animated, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 
-import { useColors } from '@/hooks/useColors';
+import { colors, radius, spacing } from '@/constants/theme';
 
 interface CardProps {
   children: React.ReactNode;
   style?: ViewStyle;
   onPress?: () => void;
   padding?: number;
+  active?: boolean;
 }
 
-export function Card({ children, style, onPress, padding = 20 }: CardProps) {
-  const colors = useColors();
+export function Card({ children, style, onPress, padding = spacing.lg, active }: CardProps) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.spring(scale, { toValue: 0.97, useNativeDriver: true, speed: 50 }).start();
+  };
+  const handlePressOut = () => {
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 50 }).start();
+  };
+
+  const baseStyle: ViewStyle = {
+    backgroundColor: active ? colors.limeTint : colors.card,
+    borderRadius: radius.card,
+    borderWidth: active ? 1.5 : 1,
+    borderColor: active ? colors.cardBorderActive : colors.cardBorder,
+    padding,
+  };
 
   if (onPress) {
     return (
-      <Pressable
-        onPress={onPress}
-        style={({ pressed }) => [
-          styles.card,
-          {
-            backgroundColor: colors.card,
-            borderColor: colors.border,
-            padding,
-            opacity: pressed ? 0.9 : 1,
-            transform: [{ scale: pressed ? 0.97 : 1 }],
-          },
-          style,
-        ]}
-      >
-        {children}
-      </Pressable>
+      <Animated.View style={[{ transform: [{ scale }] }, style]}>
+        <Pressable
+          onPress={onPress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          style={[baseStyle]}
+        >
+          {children}
+        </Pressable>
+      </Animated.View>
     );
   }
 
   return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: colors.card,
-          borderColor: colors.border,
-          padding,
-        },
-        style,
-      ]}
-    >
+    <View style={[baseStyle, style]}>
       {children}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    borderRadius: 20,
-    borderWidth: 1,
-  },
-});

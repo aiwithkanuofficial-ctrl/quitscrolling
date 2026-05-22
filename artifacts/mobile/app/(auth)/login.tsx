@@ -7,10 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/context/AuthContext';
-import { useColors } from '@/hooks/useColors';
+import { colors, spacing } from '@/constants/theme';
 
 export default function Login() {
-  const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { signIn } = useAuth();
@@ -27,62 +26,40 @@ export default function Login() {
       router.replace('/(tabs)/home');
     } catch {
       Alert.alert('Error', 'Invalid credentials');
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
 
   const topPad = insets.top + (Platform.OS === 'web' ? 67 : 16);
-  const bottomPad = insets.bottom + (Platform.OS === 'web' ? 34 : 20);
 
   return (
-    <KeyboardAvoidingView style={[styles.root, { backgroundColor: colors.background }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <ScrollView contentContainerStyle={[styles.scroll, { paddingTop: topPad, paddingBottom: bottomPad }]} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView style={[styles.root, { backgroundColor: colors.bg }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingTop: topPad, paddingBottom: insets.bottom + 32 }]} keyboardShouldPersistTaps="handled">
         <Pressable onPress={() => router.back()} style={styles.back}>
-          <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Pressable>
 
-        <View style={styles.header}>
-          <Text style={[styles.title, { color: colors.foreground }]}>Welcome back</Text>
-          <Text style={[styles.sub, { color: colors.mutedForeground }]}>Log in to your QuitScroll account</Text>
-        </View>
+        <Text style={styles.title}>Welcome back</Text>
+        <Text style={styles.sub}>Log in to your QuitScroll account</Text>
 
         <View style={styles.form}>
+          <Input label="Email" placeholder="you@email.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
           <Input
-            label="Email"
-            placeholder="you@email.com"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
+            label="Password" placeholder="••••••••" value={password} onChangeText={setPassword}
+            secureTextEntry={!showPass} rightIcon={showPass ? 'eye-off-outline' : 'eye-outline'}
+            onRightIconPress={() => setShowPass(!showPass)} containerStyle={styles.mt16}
           />
-          <Input
-            label="Password"
-            placeholder="••••••••"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPass}
-            rightIcon={showPass ? 'eye-off-outline' : 'eye-outline'}
-            onRightIconPress={() => setShowPass(!showPass)}
-            containerStyle={styles.mt16}
-          />
-          <Button title="Log In" onPress={handleLogin} loading={loading} size="lg" style={styles.mt24} />
-
-          <View style={[styles.divider, { borderColor: colors.border }]}>
-            <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or</Text>
-          </View>
-
-          <Button
-            title="Continue with Google"
-            onPress={() => handleLogin()}
-            variant="outline"
-            size="lg"
-          />
+          <Button title="Log in" onPress={handleLogin} loading={loading} size="lg" style={styles.mt20} />
         </View>
 
+        <View style={[styles.divider, { borderColor: colors.divider }]}>
+          <Text style={[styles.dividerText, { backgroundColor: colors.bg }]}>or</Text>
+        </View>
+
+        <Button title="Continue with Google" onPress={() => handleLogin()} variant="ghost" size="lg" />
+
         <Pressable onPress={() => router.push('/(auth)/signup')} style={styles.switchRow}>
-          <Text style={[styles.switchText, { color: colors.mutedForeground }]}>Don't have an account? </Text>
-          <Text style={[styles.switchLink, { color: colors.primary }]}>Sign Up</Text>
+          <Text style={styles.switchText}>Don't have an account? </Text>
+          <Text style={styles.switchLink}>Sign up</Text>
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -91,17 +68,16 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  scroll: { flexGrow: 1, paddingHorizontal: 28 },
+  scroll: { flexGrow: 1, paddingHorizontal: 20 },
   back: { marginBottom: 32 },
-  header: { marginBottom: 36 },
-  title: { fontFamily: 'Syne_700Bold', fontSize: 30, marginBottom: 8 },
-  sub: { fontFamily: 'DMSans_400Regular', fontSize: 15 },
-  form: { gap: 0 },
+  title: { fontFamily: 'SpaceGrotesk-Bold', fontSize: 26, color: '#FFFFFF', marginBottom: 8 },
+  sub: { fontFamily: 'SpaceGrotesk-Regular', fontSize: 13, color: colors.textMuted, marginBottom: 32 },
+  form: {},
   mt16: { marginTop: 16 },
-  mt24: { marginTop: 24 },
-  divider: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, marginVertical: 20, position: 'relative' },
-  dividerText: { fontFamily: 'DMSans_400Regular', fontSize: 13, position: 'absolute', alignSelf: 'center', backgroundColor: '#0A0A0F', paddingHorizontal: 12, left: '44%' },
-  switchRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 32 },
-  switchText: { fontFamily: 'DMSans_400Regular', fontSize: 14 },
-  switchLink: { fontFamily: 'DMSans_700Bold', fontSize: 14 },
+  mt20: { marginTop: 20 },
+  divider: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, marginVertical: 20 },
+  dividerText: { fontFamily: 'SpaceGrotesk-Regular', fontSize: 11, color: colors.textMuted, position: 'absolute', alignSelf: 'center', paddingHorizontal: 12, left: '44%' },
+  switchRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
+  switchText: { fontFamily: 'SpaceGrotesk-Regular', fontSize: 13, color: colors.textMuted },
+  switchLink: { fontFamily: 'SpaceGrotesk-SemiBold', fontSize: 13, color: colors.lime },
 });

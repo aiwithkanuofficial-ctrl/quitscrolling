@@ -3,50 +3,74 @@ import React, { useState } from 'react';
 import { Alert, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { TransactionItem } from '@/components/wallet/TransactionItem';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { useColors } from '@/hooks/useColors';
+import { NumberTicker } from '@/components/ui/NumberTicker';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Body, Caption, Label, MonoSm, Title } from '@/components/ui/Typography';
+import { colors, spacing, radius } from '@/constants/theme';
 import { Transaction, useWalletStore } from '@/stores/walletStore';
 
-type TxFilter = 'all' | 'entry_fee' | 'winnings' | 'withdrawal';
+type TxFilter = 'All' | 'Entries' | 'Winnings' | 'Withdrawals';
+
+const TX_ICONS = {
+  winnings:   { icon: 'arrow-up-outline' as const, bg: colors.limeTint,   iconColor: colors.lime },
+  entry_fee:  { icon: 'arrow-down-outline' as const, bg: colors.dangerTint, iconColor: colors.danger },
+  withdrawal: { icon: 'business-outline' as const, bg: colors.card,       iconColor: colors.textMuted },
+  refund:     { icon: 'refresh-outline' as const,  bg: colors.card,       iconColor: colors.textMuted },
+};
+
+function TxRow({ tx }: { tx: Transaction }) {
+  const cfg = TX_ICONS[tx.type];
+  const positive = tx.amountCents > 0;
+  const amtColor = positive ? colors.lime : tx.type === 'withdrawal' ? colors.textMuted : colors.danger;
+  const date = new Date(tx.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+  return (
+    <View style={[styles.txRow, { borderBottomColor: colors.divider }]}>
+      <View style={[styles.txIcon, { backgroundColor: cfg.bg }]}>
+        <Ionicons name={cfg.icon} size={16} color={cfg.iconColor} />
+      </View>
+      <View style={styles.txInfo}>
+        <Body style={{ color: colors.textPrimary }}>{tx.challengeTitle}</Body>
+        <Caption style={{ marginTop: 2 }}>{date}</Caption>
+      </View>
+      <MonoSm style={{ color: amtColor, fontSize: 13 }}>
+        {positive ? '+' : ''}{(tx.amountCents / 100).toFixed(2)}
+      </MonoSm>
+    </View>
+  );
+}
 
 export default function Wallet() {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
   const { balanceCents, pendingCents, totalEarnedCents, totalStakedCents, transactions, withdraw } = useWalletStore();
-  const [filter, setFilter] = useState<TxFilter>('all');
+  const [filter, setFilter] = useState<TxFilter>('All');
 
-  const filtered = transactions.filter((t) => filter === 'all' ? true : t.type === filter);
+  const FILTERS: TxFilter[] = ['All', 'Entries', 'Winnings', 'Withdrawals'];
 
-  const FILTERS: { key: TxFilter; label: string }[] = [
-    { key: 'all', label: 'All' },
-    { key: 'entry_fee', label: 'Entries' },
-    { key: 'winnings', label: 'Winnings' },
-    { key: 'withdrawal', label: 'Withdrawals' },
-  ];
+  const filtered = transactions.filter((t) => {
+    if (filter === 'All') return true;
+    if (filter === 'Entries') return t.type === 'entry_fee';
+    if (filter === 'Winnings') return t.type === 'winnings';
+    if (filter === 'Withdrawals') return t.type === 'withdrawal';
+    return true;
+  });
 
   const handleWithdraw = () => {
-    if (balanceCents < 500) {
-      Alert.alert('Minimum $5', 'You need at least $5 to withdraw');
-      return;
-    }
-    Alert.alert(
-      'Withdraw Funds',
-      `Withdraw $${(balanceCents / 100).toFixed(2)} to your bank?\n\nProcessing time: 2-3 business days`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Withdraw', onPress: () => { withdraw(balanceCents); Alert.alert('Submitted', 'Your withdrawal is being processed'); } },
-      ],
-    );
+    if (balanceCents < 500) { Alert.alert('Minimum $5', 'Need at least $5 to withdraw'); return; }
+    Alert.alert('Withdraw', `Send $${(balanceCents / 100).toFixed(2)} to your bank?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Confirm', onPress: () => { withdraw(balanceCents); Alert.alert('Submitted', '2-3 business days'); } },
+    ]);
   };
 
   const netCents = totalEarnedCents - totalStakedCents;
   const topPad = insets.top + (Platform.OS === 'web' ? 67 : 0);
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <FlatList
         data={filtered}
         keyExtractor={(t) => t.id}
@@ -54,66 +78,50 @@ export default function Wallet() {
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + (Platform.OS === 'web' ? 34 : 80) }]}
         ListHeaderComponent={
           <>
-            <View style={{ height: topPad + 16 }} />
+            <View style={{ height: topPad + 20 }} />
             <View style={styles.titleRow}>
-              <Text style={[styles.title, { color: colors.foreground }]}>Wallet</Text>
-              <Badge label="TEST MODE" variant="danger" size="sm" />
+              <Title>Wallet</Title>
+              <Badge label="Test Mode" variant="warning" />
             </View>
 
-            {/* Balance Card */}
-            <Card style={styles.balanceCard} padding={24}>
-              <Text style={[styles.balanceLabel, { color: colors.mutedForeground }]}>AVAILABLE BALANCE</Text>
-              <Text style={[styles.balanceAmount, { color: colors.primary }]}>${(balanceCents / 100).toFixed(2)}</Text>
-              <View style={styles.pendingRow}>
-                <Ionicons name="time-outline" size={14} color={colors.mutedForeground} />
-                <Text style={[styles.pendingText, { color: colors.mutedForeground }]}>
-                  ${(pendingCents / 100).toFixed(2)} pending
-                </Text>
-                <Pressable>
-                  <Ionicons name="information-circle-outline" size={16} color={colors.mutedForeground} />
-                </Pressable>
-              </View>
-              <Button title="Withdraw" onPress={handleWithdraw} size="lg" style={styles.withdrawBtn} />
-            </Card>
+            <View style={[styles.balanceCard, { backgroundColor: colors.greenCard, borderColor: colors.greenBorder }]}>
+              <Label style={{ marginBottom: 10 }}>Available Balance</Label>
+              <NumberTicker value={balanceCents / 100} prefix="$" decimals={2} fontSize={32} style={{ color: colors.lime }} />
+              <Caption style={{ marginTop: 6, marginBottom: spacing.lg }}>
+                +${(pendingCents / 100).toFixed(2)} pending from active challenge
+              </Caption>
+              <Button title="Withdraw to bank →" onPress={handleWithdraw} variant="secondary" size="md" style={{ alignSelf: 'flex-start' }} />
+            </View>
 
-            {/* Stats */}
-            <View style={styles.statsRow}>
-              <Card style={styles.statCard} padding={14}>
-                <Text style={[styles.statValue, { color: colors.success }]}>${(totalEarnedCents / 100).toFixed(0)}</Text>
-                <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Total Earned</Text>
+            <View style={styles.statsGrid}>
+              <Card style={styles.statCard} padding={spacing.lg}>
+                <Label style={{ marginBottom: 6 }}>Total Earned</Label>
+                <MonoSm style={{ color: colors.lime }}>${(totalEarnedCents / 100).toFixed(0)}</MonoSm>
               </Card>
-              <Card style={styles.statCard} padding={14}>
-                <Text style={[styles.statValue, { color: colors.foreground }]}>${(totalStakedCents / 100).toFixed(0)}</Text>
-                <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Total Staked</Text>
-              </Card>
-              <Card style={styles.statCard} padding={14}>
-                <Text style={[styles.statValue, { color: netCents >= 0 ? colors.success : colors.destructive }]}>
-                  {netCents >= 0 ? '+' : ''}${(netCents / 100).toFixed(0)}
-                </Text>
-                <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Net P&L</Text>
+              <Card style={styles.statCard} padding={spacing.lg}>
+                <Label style={{ marginBottom: 6 }}>Total Staked</Label>
+                <MonoSm>${(totalStakedCents / 100).toFixed(0)}</MonoSm>
               </Card>
             </View>
 
-            {/* Transaction History Header */}
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Transactions</Text>
             <View style={styles.filterRow}>
               {FILTERS.map((f) => (
                 <Pressable
-                  key={f.key}
-                  onPress={() => setFilter(f.key)}
-                  style={[styles.filterPill, { backgroundColor: filter === f.key ? colors.primary : colors.card, borderColor: filter === f.key ? colors.primary : colors.border }]}
+                  key={f}
+                  onPress={() => setFilter(f)}
+                  style={[styles.filterPill, { backgroundColor: filter === f ? colors.limeTint : colors.card, borderColor: filter === f ? colors.limeBorder : colors.cardBorder }]}
                 >
-                  <Text style={[styles.filterText, { color: filter === f.key ? colors.primaryForeground : colors.mutedForeground }]}>{f.label}</Text>
+                  <Text style={[styles.filterText, { color: filter === f ? colors.lime : colors.textMuted }]}>{f}</Text>
                 </Pressable>
               ))}
             </View>
           </>
         }
-        renderItem={({ item }) => <TransactionItem tx={item} />}
+        renderItem={({ item }) => <TxRow tx={item} />}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="receipt-outline" size={40} color={colors.mutedForeground} />
-            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>No transactions yet</Text>
+            <Ionicons name="receipt-outline" size={36} color={colors.textMuted} />
+            <Body style={{ marginTop: 12 }}>No transactions yet</Body>
           </View>
         }
       />
@@ -123,23 +131,16 @@ export default function Wallet() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  list: { paddingHorizontal: 20 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
-  title: { fontFamily: 'Syne_700Bold', fontSize: 28 },
-  balanceCard: { marginBottom: 12 },
-  balanceLabel: { fontFamily: 'DMSans_500Medium', fontSize: 11, letterSpacing: 1, marginBottom: 8 },
-  balanceAmount: { fontFamily: 'Syne_700Bold', fontSize: 44, marginBottom: 8 },
-  pendingRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 20 },
-  pendingText: { fontFamily: 'DMSans_400Regular', fontSize: 13, flex: 1 },
-  withdrawBtn: { width: '100%' },
-  statsRow: { flexDirection: 'row', gap: 10, marginBottom: 24 },
+  list: { paddingHorizontal: spacing.lg },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg },
+  balanceCard: { borderRadius: radius.card, borderWidth: 1, padding: spacing.xl, marginBottom: spacing.md },
+  statsGrid: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.lg },
   statCard: { flex: 1 },
-  statValue: { fontFamily: 'Syne_700Bold', fontSize: 18, marginBottom: 4 },
-  statLabel: { fontFamily: 'DMSans_400Regular', fontSize: 11 },
-  sectionTitle: { fontFamily: 'Syne_700Bold', fontSize: 18, marginBottom: 12 },
-  filterRow: { flexDirection: 'row', gap: 8, marginBottom: 16, flexWrap: 'wrap' },
-  filterPill: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1 },
-  filterText: { fontFamily: 'DMSans_700Bold', fontSize: 12 },
-  empty: { alignItems: 'center', paddingTop: 40, gap: 12 },
-  emptyText: { fontFamily: 'DMSans_400Regular', fontSize: 15 },
+  filterRow: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap', marginBottom: spacing.lg },
+  filterPill: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1 },
+  filterText: { fontFamily: 'SpaceGrotesk-Medium', fontSize: 11 },
+  txRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md, borderBottomWidth: 1, gap: spacing.md },
+  txIcon: { width: 36, height: 36, borderRadius: radius.cardSm, alignItems: 'center', justifyContent: 'center' },
+  txInfo: { flex: 1 },
+  empty: { alignItems: 'center', paddingTop: 40 },
 });

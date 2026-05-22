@@ -1,13 +1,13 @@
 import * as Haptics from 'expo-haptics';
-import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, ViewStyle } from 'react-native';
+import React, { useRef } from 'react';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, ViewStyle } from 'react-native';
 
-import { useColors } from '@/hooks/useColors';
+import { colors, radius } from '@/constants/theme';
 
 interface ButtonProps {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'outline' | 'ghost' | 'danger';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
   disabled?: boolean;
@@ -15,7 +15,14 @@ interface ButtonProps {
 }
 
 export function Button({ title, onPress, variant = 'primary', size = 'md', loading, disabled, style }: ButtonProps) {
-  const colors = useColors();
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.spring(scale, { toValue: 0.96, useNativeDriver: true, speed: 50, bounciness: 0 }).start();
+  };
+  const handlePressOut = () => {
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 50, bounciness: 4 }).start();
+  };
 
   const handlePress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -23,57 +30,59 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', loadi
   };
 
   const bgColor =
-    variant === 'primary' ? colors.primary :
-    variant === 'danger' ? colors.destructive :
-    'transparent';
+    variant === 'primary' ? colors.lime :
+    variant === 'danger' ? colors.danger :
+    variant === 'secondary' ? 'transparent' :
+    colors.card;
 
   const textColor =
-    variant === 'primary' ? colors.primaryForeground :
+    variant === 'primary' ? '#080810' :
     variant === 'danger' ? '#FFFFFF' :
-    variant === 'outline' ? colors.primary :
-    colors.mutedForeground;
+    variant === 'secondary' ? colors.lime :
+    colors.textSecondary;
 
   const borderColor =
-    variant === 'outline' ? colors.primary : 'transparent';
+    variant === 'secondary' ? colors.lime :
+    variant === 'ghost' ? colors.cardBorder :
+    'transparent';
 
-  const paddingVertical = size === 'sm' ? 10 : size === 'lg' ? 18 : 14;
-  const fontSize = size === 'sm' ? 13 : size === 'lg' ? 17 : 15;
+  const height = size === 'sm' ? 40 : size === 'lg' ? 56 : 52;
+  const fontSize = size === 'sm' ? 12 : 14;
+  const fontFamily = variant === 'ghost' ? 'SpaceGrotesk-Medium' : 'SpaceGrotesk-Bold';
 
   return (
-    <Pressable
-      onPress={handlePress}
-      disabled={disabled || loading}
-      style={({ pressed }) => [
-        styles.base,
-        {
-          backgroundColor: bgColor,
-          borderColor,
-          borderWidth: variant === 'outline' ? 1.5 : 0,
-          paddingVertical,
-          opacity: pressed ? 0.82 : disabled ? 0.4 : 1,
-          transform: [{ scale: pressed ? 0.97 : 1 }],
-        },
-        style,
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator size="small" color={textColor} />
-      ) : (
-        <Text style={[styles.text, { color: textColor, fontSize }]}>{title}</Text>
-      )}
-    </Pressable>
+    <Animated.View style={[{ transform: [{ scale }] }, style]}>
+      <Pressable
+        onPress={handlePress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        disabled={disabled || loading}
+        style={[
+          styles.base,
+          {
+            backgroundColor: bgColor,
+            borderRadius: radius.btn,
+            borderColor,
+            borderWidth: variant === 'secondary' || variant === 'ghost' ? 1 : 0,
+            height,
+            opacity: disabled ? 0.4 : 1,
+          },
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator size="small" color={textColor} />
+        ) : (
+          <Text style={{ fontFamily, fontSize, color: textColor, letterSpacing: 0.1 }}>{title}</Text>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  text: {
-    fontFamily: 'DMSans_700Bold',
-    letterSpacing: 0.2,
+    paddingHorizontal: 20,
   },
 });

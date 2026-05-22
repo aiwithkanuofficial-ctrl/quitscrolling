@@ -3,7 +3,7 @@ import React from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
 
 import { SOCIAL_APPS } from '@/constants/apps';
-import { useColors } from '@/hooks/useColors';
+import { colors, radius } from '@/constants/theme';
 
 interface AppIconRowProps {
   appIds: string[];
@@ -13,7 +13,6 @@ interface AppIconRowProps {
 }
 
 export function AppIconRow({ appIds, size = 20, style, max = 5 }: AppIconRowProps) {
-  const colors = useColors();
   const visible = appIds.slice(0, max);
 
   return (
@@ -27,11 +26,11 @@ export function AppIconRow({ appIds, size = 20, style, max = 5 }: AppIconRowProp
             style={[
               styles.iconWrap,
               {
-                width: size + 6,
-                height: size + 6,
-                borderRadius: (size + 6) / 2,
-                backgroundColor: `${app.color}22`,
-                borderColor: colors.border,
+                width: size + 8,
+                height: size + 8,
+                borderRadius: (size + 8) / 2.5,
+                backgroundColor: `${app.color}18`,
+                borderColor: `${app.color}30`,
               },
             ]}
           >

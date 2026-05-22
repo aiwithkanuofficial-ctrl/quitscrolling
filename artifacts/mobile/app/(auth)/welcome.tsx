@@ -1,117 +1,86 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef } from 'react';
 import { Animated, Dimensions, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
-import { useColors } from '@/hooks/useColors';
+import { colors } from '@/constants/theme';
 
 const { width, height } = Dimensions.get('window');
 
 const FLOATING_APPS = [
-  { icon: 'logo-instagram' as const, color: '#E1306C', x: 0.08, y: 0.12, size: 32 },
-  { icon: 'logo-tiktok' as const, color: '#69C9D0', x: 0.82, y: 0.18, size: 28 },
-  { icon: 'logo-twitter' as const, color: '#1DA1F2', x: 0.15, y: 0.55, size: 24 },
-  { icon: 'logo-youtube' as const, color: '#FF0000', x: 0.75, y: 0.45, size: 30 },
-  { icon: 'logo-facebook' as const, color: '#1877F2', x: 0.88, y: 0.7, size: 26 },
-  { icon: 'logo-reddit' as const, color: '#FF4500', x: 0.05, y: 0.75, size: 28 },
-  { icon: 'logo-linkedin' as const, color: '#0A66C2', x: 0.6, y: 0.08, size: 22 },
+  { icon: 'logo-instagram' as const, color: '#E1306C', x: 0.08, y: 0.10, dur: 7000 },
+  { icon: 'logo-tiktok' as const,    color: '#69C9D0', x: 0.80, y: 0.16, dur: 9000 },
+  { icon: 'logo-twitter' as const,   color: '#1DA1F2', x: 0.12, y: 0.52, dur: 6500 },
+  { icon: 'logo-youtube' as const,   color: '#FF0000', x: 0.74, y: 0.42, dur: 11000 },
+  { icon: 'logo-facebook' as const,  color: '#1877F2', x: 0.85, y: 0.66, dur: 8000 },
+  { icon: 'logo-reddit' as const,    color: '#FF4500', x: 0.04, y: 0.72, dur: 10000 },
+  { icon: 'musical-notes' as const,  color: '#69C9D0', x: 0.58, y: 0.07, dur: 12000 },
+  { icon: 'logo-linkedin' as const,  color: '#0A66C2', x: 0.40, y: 0.82, dur: 7500 },
 ];
 
-function FloatingIcon({ icon, color, x, y, size, delay }: { icon: any; color: string; x: number; y: number; size: number; delay: number }) {
-  const opacity = useRef(new Animated.Value(0)).current;
+function FloatingIcon({ icon, color, x, y, dur }: typeof FLOATING_APPS[0]) {
   const translateY = useRef(new Animated.Value(0)).current;
+  const opacity = useRef(new Animated.Value(0.06)).current;
 
   useEffect(() => {
-    const animate = () => {
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(delay),
-          Animated.parallel([
-            Animated.timing(opacity, { toValue: 0.18, duration: 2000, useNativeDriver: true }),
-            Animated.timing(translateY, { toValue: -14, duration: 3000, useNativeDriver: true }),
-          ]),
-          Animated.parallel([
-            Animated.timing(opacity, { toValue: 0.06, duration: 2000, useNativeDriver: true }),
-            Animated.timing(translateY, { toValue: 0, duration: 3000, useNativeDriver: true }),
-          ]),
-        ]),
-      ).start();
-    };
-    animate();
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(translateY, { toValue: -10, duration: dur / 2, useNativeDriver: true }),
+        Animated.timing(translateY, { toValue: 0, duration: dur / 2, useNativeDriver: true }),
+      ]),
+    );
+    anim.start();
+    return () => anim.stop();
   }, []);
 
   return (
-    <Animated.View style={{ position: 'absolute', left: x * width, top: y * height, opacity, transform: [{ translateY }] }}>
-      <Ionicons name={icon} size={size} color={color} />
+    <Animated.View style={{ position: 'absolute', left: x * width, top: y * height, opacity: 0.06, transform: [{ translateY }] }}>
+      <Ionicons name={icon} size={36} color={color} />
     </Animated.View>
   );
 }
 
 export default function Welcome() {
-  const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const titleOpacity = useRef(new Animated.Value(0)).current;
-  const titleY = useRef(new Animated.Value(30)).current;
+  const fadeIn = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(titleOpacity, { toValue: 1, duration: 900, useNativeDriver: true }),
-      Animated.timing(titleY, { toValue: 0, duration: 900, useNativeDriver: true }),
-    ]).start();
+    Animated.timing(fadeIn, { toValue: 1, duration: 800, useNativeDriver: true }).start();
   }, []);
 
+  const topPad = insets.top + (Platform.OS === 'web' ? 67 : 0);
+  const bottomPad = insets.bottom + (Platform.OS === 'web' ? 34 : 0);
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {FLOATING_APPS.map((app, i) => (
-        <FloatingIcon key={app.icon} {...app} delay={i * 400} />
-      ))}
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      {FLOATING_APPS.map((app, i) => <FloatingIcon key={i} {...app} />)}
 
-      <View style={[styles.content, { paddingTop: insets.top + (Platform.OS === 'web' ? 67 : 0), paddingBottom: insets.bottom + (Platform.OS === 'web' ? 34 : 20) }]}>
-        <Animated.View style={[styles.hero, { opacity: titleOpacity, transform: [{ translateY: titleY }] }]}>
-          <View style={[styles.logoMark, { backgroundColor: colors.primary }]}>
-            <Text style={[styles.logoQ, { color: colors.primaryForeground }]}>Q</Text>
-          </View>
-          <Text style={[styles.wordmark, { color: colors.foreground }]}>QuitScroll</Text>
-          <Text style={[styles.tagline, { color: colors.primary }]}>Quit scrolling. Get paid.</Text>
-          <Text style={[styles.sub, { color: colors.mutedForeground }]}>
-            Stake real money to quit social media.{'\n'}Complete the challenge. Split the prize pool.
-          </Text>
-        </Animated.View>
-
-        <View style={styles.actions}>
-          <Button title="Create Account" onPress={() => router.push('/(auth)/signup')} size="lg" style={styles.btn} />
-          <Button title="Log In" onPress={() => router.push('/(auth)/login')} variant="outline" size="lg" style={styles.btn} />
+      <Animated.View style={[styles.content, { paddingTop: topPad + 24, paddingBottom: bottomPad + 32, opacity: fadeIn }]}>
+        <View style={styles.wordmark}>
+          <Text style={styles.quit}>Quit</Text>
+          <Text style={styles.scroll}>Scroll.</Text>
+          <Text style={styles.tagline}>Quit scrolling. Get paid.</Text>
         </View>
 
-        <Text style={[styles.fine, { color: colors.mutedForeground }]}>
-          By continuing you agree to our Terms & Privacy Policy
-        </Text>
-      </View>
+        <View style={styles.actions}>
+          <Button title="Get started" onPress={() => router.push('/(auth)/signup')} size="lg" style={styles.btn} />
+          <Button title="I have an account" onPress={() => router.push('/(auth)/login')} variant="ghost" size="lg" style={styles.btn} />
+        </View>
+      </Animated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { flex: 1, paddingHorizontal: 28, justifyContent: 'space-between' },
-  hero: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  logoMark: {
-    width: 80,
-    height: 80,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
-  },
-  logoQ: { fontFamily: 'Syne_700Bold', fontSize: 44 },
-  wordmark: { fontFamily: 'Syne_700Bold', fontSize: 34, marginBottom: 12 },
-  tagline: { fontFamily: 'Syne_700Bold', fontSize: 18, marginBottom: 16, textAlign: 'center' },
-  sub: { fontFamily: 'DMSans_400Regular', fontSize: 15, textAlign: 'center', lineHeight: 22 },
-  actions: { gap: 12, marginBottom: 20 },
+  root: { flex: 1 },
+  content: { flex: 1, paddingHorizontal: 20, justifyContent: 'space-between' },
+  wordmark: { flex: 1, justifyContent: 'center' },
+  quit: { fontFamily: 'SpaceGrotesk-Bold', fontSize: 52, color: '#FFFFFF', lineHeight: 52 * 1.05 },
+  scroll: { fontFamily: 'SpaceGrotesk-Bold', fontSize: 52, color: colors.lime, lineHeight: 52 * 1.05 },
+  tagline: { fontFamily: 'SpaceGrotesk-Regular', fontSize: 13, color: colors.textMuted, marginTop: 16 },
+  actions: { gap: 10 },
   btn: { width: '100%' },
-  fine: { fontFamily: 'DMSans_400Regular', fontSize: 11, textAlign: 'center' },
 });

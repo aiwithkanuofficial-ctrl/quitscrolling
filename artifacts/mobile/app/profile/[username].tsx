@@ -8,8 +8,9 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Body, Caption, Heading, Label, MonoLg, Title } from '@/components/ui/Typography';
 import { useAuth } from '@/context/AuthContext';
-import { useColors } from '@/hooks/useColors';
+import { colors, spacing, radius } from '@/constants/theme';
 
 const MOCK_HISTORY = [
   { id: '1', title: '7-Day Instagram Detox', outcome: 'won', earnedCents: 8700, days: 7, date: '2 days ago' },
@@ -20,9 +21,8 @@ const MOCK_HISTORY = [
 
 const LEAGUE_LABELS = { stone: '🪨 Stone', bronze: '🥉 Bronze', silver: '🥈 Silver', gold: '🥇 Gold', diamond: '💎 Diamond' };
 
-export default function Profile() {
+export default function ProfileView() {
   const { username } = useLocalSearchParams<{ username: string }>();
-  const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, signOut } = useAuth();
@@ -50,71 +50,77 @@ export default function Profile() {
     router.replace('/(auth)/welcome');
   };
 
+  const trustVariant = (profileUser.trustScore ?? 100) >= 90 ? 'lime' : (profileUser.trustScore ?? 100) >= 70 ? 'warning' : 'danger';
+
   return (
-    <ScrollView style={[styles.root, { backgroundColor: colors.background }]} contentContainerStyle={[styles.content, { paddingTop: topPad + 16, paddingBottom: bottomPad }]} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={[styles.root, { backgroundColor: colors.bg }]}
+      contentContainerStyle={[styles.content, { paddingTop: topPad + 16, paddingBottom: bottomPad }]}
+      showsVerticalScrollIndicator={false}
+    >
       <Pressable onPress={() => router.back()} style={styles.back}>
-        <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+        <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
       </Pressable>
 
       <View style={styles.profileHeader}>
-        <Avatar name={profileUser.displayName} size={80} />
-        <Text style={[styles.displayName, { color: colors.foreground }]}>{profileUser.displayName}</Text>
-        <Text style={[styles.username, { color: colors.mutedForeground }]}>@{profileUser.username}</Text>
+        <Avatar name={profileUser.displayName} size={80} ring={isMe} />
+        <Title style={{ marginTop: 12 }}>{profileUser.displayName}</Title>
+        <Caption style={{ marginTop: 4 }}>@{profileUser.username}</Caption>
         <View style={styles.badges}>
-          <Badge label={LEAGUE_LABELS[profileUser.league ?? 'stone']} variant="primary" />
-          <Badge label={`Trust ${profileUser.trustScore}`} variant={profileUser.trustScore >= 80 ? 'success' : 'muted'} />
+          <Badge label={LEAGUE_LABELS[profileUser.league ?? 'stone']} variant="ghost" />
+          <Badge label={`Trust ${profileUser.trustScore}`} variant={trustVariant} />
         </View>
         {!isMe && (
           <Button
-            title={following ? 'Following' : 'Follow'}
+            title={following ? '✓ Following' : 'Follow'}
             onPress={() => setFollowing(!following)}
-            variant={following ? 'outline' : 'primary'}
+            variant={following ? 'ghost' : 'secondary'}
+            size="sm"
             style={styles.followBtn}
           />
         )}
       </View>
 
       <View style={styles.statsGrid}>
-        <Card style={styles.statCard} padding={16}>
-          <Text style={[styles.statValue, { color: colors.primary }]}>${((profileUser.totalEarnedCents ?? 0) / 100).toFixed(0)}</Text>
-          <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Total Earned</Text>
+        <Card style={styles.statCard} padding={spacing.lg}>
+          <MonoLg style={{ color: colors.lime }}>${((profileUser.totalEarnedCents ?? 0) / 100).toFixed(0)}</MonoLg>
+          <Label style={{ marginTop: 6 }}>Total Earned</Label>
         </Card>
-        <Card style={styles.statCard} padding={16}>
-          <Text style={[styles.statValue, { color: colors.foreground }]}>{profileUser.challengesWon ?? 0}</Text>
-          <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Won</Text>
+        <Card style={styles.statCard} padding={spacing.lg}>
+          <MonoLg>{profileUser.challengesWon ?? 0}</MonoLg>
+          <Label style={{ marginTop: 6 }}>Won</Label>
         </Card>
-        <Card style={styles.statCard} padding={16}>
-          <Text style={[styles.statValue, { color: colors.foreground }]}>{profileUser.longestStreak ?? 0}d</Text>
-          <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Best Streak</Text>
+        <Card style={styles.statCard} padding={spacing.lg}>
+          <MonoLg>{profileUser.longestStreak ?? 0}d</MonoLg>
+          <Label style={{ marginTop: 6 }}>Best Streak</Label>
         </Card>
       </View>
 
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Challenge History</Text>
+      <Label style={styles.sectionLabel}>Challenge History</Label>
       {MOCK_HISTORY.map((h) => (
-        <Card key={h.id} style={styles.historyCard} padding={16}>
+        <Card key={h.id} style={styles.historyCard} padding={spacing.md}>
           <View style={styles.historyTop}>
-            <Text style={[styles.historyTitle, { color: colors.foreground }]}>{h.title}</Text>
+            <Body style={{ color: colors.textPrimary, flex: 1, marginRight: spacing.md }}>{h.title}</Body>
             <Badge
               label={h.outcome === 'won' ? 'WON' : 'OUT'}
-              variant={h.outcome === 'won' ? 'success' : 'danger'}
-              size="sm"
+              variant={h.outcome === 'won' ? 'lime' : 'danger'}
             />
           </View>
           <View style={styles.historyMeta}>
-            <Text style={[styles.historyDetail, { color: colors.mutedForeground }]}>{h.days} days · {h.date}</Text>
+            <Caption>{h.days} days · {h.date}</Caption>
             {h.earnedCents > 0 && (
-              <Text style={[styles.historyEarned, { color: colors.success }]}>+${(h.earnedCents / 100).toFixed(2)}</Text>
+              <Caption style={{ color: colors.lime }}>+${(h.earnedCents / 100).toFixed(2)}</Caption>
             )}
           </View>
         </Card>
       ))}
 
-      <Text style={[styles.memberSince, { color: colors.mutedForeground }]}>
+      <Caption style={styles.memberSince}>
         Member since {new Date(profileUser.memberSince ?? Date.now()).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-      </Text>
+      </Caption>
 
       {isMe && (
-        <Button title="Sign Out" onPress={handleSignOut} variant="danger" style={styles.signOutBtn} />
+        <Button title="Sign out" onPress={handleSignOut} variant="danger" size="md" style={styles.signOutBtn} />
       )}
     </ScrollView>
   );
@@ -122,24 +128,17 @@ export default function Profile() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingHorizontal: 20 },
-  back: { marginBottom: 20 },
-  profileHeader: { alignItems: 'center', marginBottom: 28, gap: 8 },
-  displayName: { fontFamily: 'Syne_700Bold', fontSize: 24 },
-  username: { fontFamily: 'DMSans_400Regular', fontSize: 15 },
-  badges: { flexDirection: 'row', gap: 8 },
-  followBtn: { marginTop: 8 },
-  statsGrid: { flexDirection: 'row', gap: 10, marginBottom: 24 },
+  content: { paddingHorizontal: spacing.lg },
+  back: { marginBottom: spacing.xl },
+  profileHeader: { alignItems: 'center', marginBottom: spacing.xl, gap: spacing.xs },
+  badges: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  followBtn: { marginTop: spacing.sm },
+  statsGrid: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.xl },
   statCard: { flex: 1, alignItems: 'center' },
-  statValue: { fontFamily: 'Syne_700Bold', fontSize: 22, marginBottom: 4 },
-  statLabel: { fontFamily: 'DMSans_400Regular', fontSize: 11 },
-  sectionTitle: { fontFamily: 'Syne_700Bold', fontSize: 18, marginBottom: 12 },
-  historyCard: { marginBottom: 10 },
-  historyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  historyTitle: { fontFamily: 'DMSans_700Bold', fontSize: 14, flex: 1, marginRight: 8 },
+  sectionLabel: { marginBottom: spacing.md },
+  historyCard: { marginBottom: 4 },
+  historyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
   historyMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  historyDetail: { fontFamily: 'DMSans_400Regular', fontSize: 12 },
-  historyEarned: { fontFamily: 'Syne_700Bold', fontSize: 14 },
-  memberSince: { fontFamily: 'DMSans_400Regular', fontSize: 13, textAlign: 'center', marginTop: 20, marginBottom: 16 },
-  signOutBtn: { marginBottom: 20 },
+  memberSince: { textAlign: 'center', marginTop: spacing.xl, marginBottom: spacing.lg },
+  signOutBtn: { marginBottom: spacing.xl, width: '100%' },
 });

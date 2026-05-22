@@ -4,81 +4,105 @@ import React, { useState } from 'react';
 import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ChallengeCard } from '@/components/challenges/ChallengeCard';
-import { useColors } from '@/hooks/useColors';
+import { AppIconRow } from '@/components/challenges/AppIconRow';
+import { AvatarStack } from '@/components/ui/AvatarStack';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Body, Caption, Heading, Label, MonoLg, Title } from '@/components/ui/Typography';
+import { colors, spacing, radius } from '@/constants/theme';
 import { Challenge, useChallengeStore } from '@/stores/challengeStore';
 
-type Filter = 'all' | 'active' | 'upcoming' | 'joined';
+type Filter = 'All' | 'Today' | 'This Week' | 'Friends Only' | 'My Challenges';
+
+const MOCK_NAMES = ['Sarah M', 'Mike Q', 'Jess Z', 'Alex J', 'David C', 'Emma W'];
+
+function ChallengeCard({ c }: { c: Challenge }) {
+  const router = useRouter();
+  const statusVariant = c.status === 'active' ? 'lime' : c.status === 'upcoming' ? 'warning' : 'ghost';
+
+  return (
+    <Card onPress={() => router.push(`/challenge/${c.id}` as any)} style={styles.card} active={c.isJoined}>
+      <View style={styles.cardTop}>
+        <AppIconRow appIds={c.targetApps} size={20} style={{ flex: 1 }} />
+        <Badge label={c.isJoined ? 'Joined' : c.status} variant={c.isJoined ? 'lime' : statusVariant} />
+      </View>
+      <Heading style={{ marginTop: spacing.md, marginBottom: spacing.sm }} numberOfLines={1}>{c.title}</Heading>
+      <View style={styles.prizeRow}>
+        <MonoLg style={{ color: colors.lime }}>${(c.prizePoolCents / 100).toFixed(0)}</MonoLg>
+        <Label style={{ marginLeft: 8, alignSelf: 'flex-end', marginBottom: 4 }}>prize pool</Label>
+      </View>
+      <View style={styles.badgeRow}>
+        <Badge label={`${c.durationDays} days`} variant="ghost" />
+        <Badge label={`$${(c.entryFeeCents / 100).toFixed(0)} entry`} variant="ghost" />
+        {c.daysLeft > 0 && <Badge label={`${c.daysLeft}d left`} variant="ghost" />}
+      </View>
+      <View style={styles.cardBottom}>
+        <View style={styles.avatarRow}>
+          <AvatarStack names={MOCK_NAMES.slice(0, Math.min(4, c.participants))} size="sm" />
+          <Caption style={{ marginLeft: 6 }}>{c.participants} joined</Caption>
+        </View>
+        {!c.isJoined && (
+          <Button title="Join →" onPress={() => router.push(`/challenge/${c.id}` as any)} variant="secondary" size="sm" />
+        )}
+      </View>
+    </Card>
+  );
+}
 
 export default function Challenges() {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { challenges } = useChallengeStore();
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<Filter>('All');
+
+  const FILTERS: Filter[] = ['All', 'Today', 'This Week', 'Friends Only', 'My Challenges'];
 
   const filtered = challenges.filter((c) => {
-    if (filter === 'all') return c.type === 'public';
-    if (filter === 'active') return c.status === 'active';
-    if (filter === 'upcoming') return c.status === 'upcoming';
-    if (filter === 'joined') return c.isJoined;
+    if (filter === 'All') return true;
+    if (filter === 'My Challenges') return c.isJoined;
     return true;
   });
-
-  const FILTERS: { key: Filter; label: string }[] = [
-    { key: 'all', label: 'All' },
-    { key: 'active', label: 'Active' },
-    { key: 'upcoming', label: 'Upcoming' },
-    { key: 'joined', label: 'Joined' },
-  ];
 
   const topPad = insets.top + (Platform.OS === 'web' ? 67 : 0);
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: topPad + 16 }]}>
-        <Text style={[styles.title, { color: colors.foreground }]}>Challenges</Text>
-        <Pressable
-          onPress={() => router.push('/challenge/create' as any)}
-          style={[styles.createBtn, { backgroundColor: colors.primary }]}
-        >
-          <Ionicons name="add" size={20} color={colors.primaryForeground} />
-          <Text style={[styles.createText, { color: colors.primaryForeground }]}>Create</Text>
-        </Pressable>
-      </View>
-
-      {/* Filters */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-        {FILTERS.map((f) => (
-          <Pressable
-            key={f.key}
-            onPress={() => setFilter(f.key)}
-            style={[
-              styles.filterPill,
-              {
-                backgroundColor: filter === f.key ? colors.primary : colors.card,
-                borderColor: filter === f.key ? colors.primary : colors.border,
-              },
-            ]}
-          >
-            <Text style={[styles.filterText, { color: filter === f.key ? colors.primaryForeground : colors.mutedForeground }]}>
-              {f.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <FlatList
         data={filtered}
         keyExtractor={(c) => c.id}
-        renderItem={({ item }) => <ChallengeCard challenge={item} />}
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + (Platform.OS === 'web' ? 34 : 80) }]}
         showsVerticalScrollIndicator={false}
+        ListHeaderComponent={
+          <>
+            <View style={{ height: topPad + 20 }} />
+            <View style={styles.header}>
+              <Title>Challenges</Title>
+              <Pressable onPress={() => router.push('/challenge/create' as any)} style={[styles.addBtn, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+                <Ionicons name="add" size={20} color={colors.lime} />
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+              {FILTERS.map((f) => (
+                <Pressable
+                  key={f}
+                  onPress={() => setFilter(f)}
+                  style={[
+                    styles.filterPill,
+                    { backgroundColor: filter === f ? colors.limeTint : colors.card, borderColor: filter === f ? colors.limeBorder : colors.cardBorder },
+                  ]}
+                >
+                  <Text style={[styles.filterText, { color: filter === f ? colors.lime : colors.textMuted }]}>{f}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </>
+        }
+        renderItem={({ item }) => <ChallengeCard c={item} />}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="search-outline" size={40} color={colors.mutedForeground} />
-            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>No challenges found</Text>
+            <Ionicons name="search-outline" size={36} color={colors.textMuted} />
+            <Body style={{ marginTop: 12, textAlign: 'center' }}>No challenges found</Body>
           </View>
         }
       />
@@ -88,14 +112,17 @@ export default function Challenges() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 16 },
-  title: { fontFamily: 'Syne_700Bold', fontSize: 28 },
-  createBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 14 },
-  createText: { fontFamily: 'DMSans_700Bold', fontSize: 14 },
-  filters: { paddingHorizontal: 20, gap: 8, paddingBottom: 16 },
-  filterPill: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
-  filterText: { fontFamily: 'DMSans_700Bold', fontSize: 13 },
-  list: { paddingHorizontal: 20 },
-  empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
-  emptyText: { fontFamily: 'DMSans_400Regular', fontSize: 15 },
+  list: { paddingHorizontal: spacing.lg },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.lg },
+  addBtn: { width: 36, height: 36, borderRadius: radius.cardSm, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  filters: { paddingRight: spacing.lg, gap: spacing.sm, marginBottom: spacing.lg },
+  filterPill: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1 },
+  filterText: { fontFamily: 'SpaceGrotesk-Medium', fontSize: 11 },
+  card: { marginBottom: 10 },
+  cardTop: { flexDirection: 'row', alignItems: 'center' },
+  prizeRow: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: spacing.md },
+  badgeRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginBottom: spacing.md },
+  cardBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  avatarRow: { flexDirection: 'row', alignItems: 'center' },
+  empty: { alignItems: 'center', paddingTop: 60 },
 });

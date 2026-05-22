@@ -1,0 +1,826 @@
+Replace ALL visual design in the QuitScroll React Native (Expo) app.
+Do NOT change any backend logic, navigation structure, or Supabase queries.
+Only change: colors, fonts, spacing, component visual styles, layout of elements within screens.
+Also ADD: Profile tab (5th tab) with personal info, create challenge flow, and friend/family invite system.
+
+---
+
+## DESIGN INSPIRATION
+Think: Robinhood meets BeReal meets Notion.
+- Dark, near-black backgrounds (not pure black — slightly blue-tinted dark)
+- Monospace font for all numbers (feels like a trading app / terminal)
+- Clean sans-serif for all UI text
+- One accent color only: electric yellow-green #D4FF00
+- Flat cards with subtle cool-tinted borders
+- Zero shadows, zero gradients, zero blur
+- Generous white space — never cramped
+- Section labels are ALL CAPS, tiny, letter-spaced, muted
+
+---
+
+## FONT SYSTEM
+
+Install via expo-google-fonts:
+```
+npx expo install @expo-google-fonts/space-grotesk @expo-google-fonts/space-mono
+```
+
+Rules:
+- **Space Grotesk** (weights 400, 500, 600, 700) → ALL UI text: labels, names, descriptions, buttons, nav
+- **Space Mono** (weights 400, 700) → ALL numbers: prize pool amounts, wallet balance, streak count, stats
+- Never use system fonts after this point
+- Never mix fonts within the same element
+
+Font scale:
+```
+display:  Space Mono 700   40px   → hero numbers (prize pool, balance)
+title:    Space Grotesk 700 20px  → screen titles, challenge names
+heading:  Space Grotesk 600 15px  → card titles, section headings
+body:     Space Grotesk 400 13px  → descriptions, secondary text
+label:    Space Grotesk 500 9px   → ALL CAPS section headers, badge text
+caption:  Space Grotesk 400 10px  → timestamps, muted info
+mono-lg:  Space Mono 700   28px   → wallet balance, mid-size numbers
+mono-sm:  Space Mono 700   14px   → stat values, transaction amounts
+```
+
+---
+
+## COLOR TOKENS (constants/theme.ts)
+
+```typescript
+export const colors = {
+  // Backgrounds
+  bg:         '#080810',   // app background — deep navy-black
+  surface:    '#0C0C1A',   // screen background
+  card:       '#111124',   // card background
+  cardBorder: '#1E1E38',   // card border
+  cardBorderActive: 'rgba(212,255,0,0.4)', // lime border for selected/active
+
+  // Accent
+  lime:       '#D4FF00',   // THE accent — used sparingly
+  limeTint:   'rgba(212,255,0,0.08)',  // lime bg tint
+  limeBorder: 'rgba(212,255,0,0.30)', // lime border faded
+
+  // Text
+  textPrimary:   '#FFFFFF',
+  textSecondary: '#8888AA',
+  textMuted:     '#44445A',
+  textDim:       '#2A2A44',
+
+  // Semantic
+  danger:        '#FF4F4F',
+  dangerTint:    'rgba(255,79,79,0.08)',
+  dangerBorder:  'rgba(255,79,79,0.25)',
+  success:       '#D4FF00',   // same as lime
+  warning:       '#FFB547',
+
+  // Special surfaces
+  greenCard:     '#0A1808',   // wallet / prize pool card tint
+  greenBorder:   '#1E3A12',
+
+  // UI
+  divider:       '#14142A',
+  inputBg:       '#0E0E20',
+  inputBorder:   '#222240',
+  overlay:       'rgba(8,8,16,0.85)',
+}
+```
+
+---
+
+## SPACING & RADIUS (constants/theme.ts)
+
+```typescript
+export const spacing = {
+  xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48
+}
+
+export const radius = {
+  pill: 100,
+  card: 16,
+  cardSm: 12,
+  btn: 12,
+  btnSm: 8,
+  avatar: 999,
+  input: 10,
+  badge: 100,
+}
+```
+
+---
+
+## COMPONENT LIBRARY
+
+Build all components in `components/ui/` before touching screens.
+
+---
+
+### Typography.tsx
+```tsx
+// Wrap fonts once in app root:
+const [fontsLoaded] = useFonts({
+  'SpaceGrotesk-Regular': SpaceGrotesk_400Regular,
+  'SpaceGrotesk-Medium': SpaceGrotesk_500Medium,
+  'SpaceGrotesk-SemiBold': SpaceGrotesk_600SemiBold,
+  'SpaceGrotesk-Bold': SpaceGrotesk_700Bold,
+  'SpaceMono-Regular': SpaceMono_400Regular,
+  'SpaceMono-Bold': SpaceMono_700Bold,
+})
+
+// Export text components:
+export const DisplayNumber = ({children, style}) =>
+  <Text style={[{fontFamily:'SpaceMono-Bold', fontSize:40, color:colors.lime}, style]}>{children}</Text>
+
+export const MonoLg = ({children, style}) =>
+  <Text style={[{fontFamily:'SpaceMono-Bold', fontSize:28, color:colors.textPrimary}, style]}>{children}</Text>
+
+export const MonoSm = ({children, style}) =>
+  <Text style={[{fontFamily:'SpaceMono-Bold', fontSize:14, color:colors.textPrimary}, style]}>{children}</Text>
+
+export const Title = ({children, style}) =>
+  <Text style={[{fontFamily:'SpaceGrotesk-Bold', fontSize:20, color:colors.textPrimary}, style]}>{children}</Text>
+
+export const Heading = ({children, style}) =>
+  <Text style={[{fontFamily:'SpaceGrotesk-SemiBold', fontSize:15, color:colors.textPrimary}, style]}>{children}</Text>
+
+export const Body = ({children, style}) =>
+  <Text style={[{fontFamily:'SpaceGrotesk-Regular', fontSize:13, color:colors.textSecondary}, style]}>{children}</Text>
+
+export const Label = ({children, style}) =>
+  <Text style={[{fontFamily:'SpaceGrotesk-Medium', fontSize:9, color:colors.textMuted, letterSpacing:1.2, textTransform:'uppercase'}, style]}>{children}</Text>
+
+export const Caption = ({children, style}) =>
+  <Text style={[{fontFamily:'SpaceGrotesk-Regular', fontSize:10, color:colors.textMuted}, style]}>{children}</Text>
+```
+
+---
+
+### Card.tsx
+```tsx
+// Standard card — use for all content blocks
+<View style={{
+  backgroundColor: colors.card,
+  borderRadius: radius.card,
+  borderWidth: 1,
+  borderColor: colors.cardBorder,
+  padding: spacing.lg,
+}}>
+  {children}
+</View>
+
+// Active/selected card — lime border variant
+borderColor: colors.cardBorderActive,
+borderWidth: 1.5,
+backgroundColor: colors.limeTint,
+```
+
+---
+
+### Button.tsx
+
+Primary (CTA):
+```tsx
+backgroundColor: colors.lime,
+borderRadius: radius.btn,
+height: 52,
+alignItems: 'center',
+justifyContent: 'center',
+// Text: SpaceGrotesk-Bold 14px color #080810
+```
+
+Secondary (lime outline):
+```tsx
+backgroundColor: 'transparent',
+borderWidth: 1,
+borderColor: colors.lime,
+borderRadius: radius.btn,
+height: 52,
+// Text: SpaceGrotesk-SemiBold 14px color lime
+```
+
+Ghost (subtle):
+```tsx
+backgroundColor: colors.card,
+borderWidth: 1,
+borderColor: colors.cardBorder,
+borderRadius: radius.btn,
+height: 52,
+// Text: SpaceGrotesk-Medium 13px color textSecondary
+```
+
+All buttons: Reanimated `withSpring` scale to 0.96 on press.
+
+---
+
+### Badge.tsx
+```tsx
+// Variants: lime | ghost | danger | warning
+// All: border-radius 100, horizontal padding 10, vertical 4
+
+lime:    { bg: limeTint, border: limeBorder, text: lime }
+ghost:   { bg: card, border: cardBorder, text: textMuted }
+danger:  { bg: dangerTint, border: dangerBorder, text: danger }
+warning: { bg: 'rgba(255,181,71,0.08)', border: 'rgba(255,181,71,0.25)', text: warning }
+
+// Text: SpaceGrotesk-Medium 9px
+```
+
+---
+
+### Avatar.tsx
+```tsx
+// Circle with initials
+sizes: { sm: 28, md: 36, lg: 56, xl: 72 }
+
+// Color palette (index by user id % 5):
+const AVATAR_COLORS = [
+  { bg: '#1E2EAA', text: '#7B8FFF' },
+  { bg: '#AA1E6A', text: '#FF7BBF' },
+  { bg: '#AA5A1E', text: '#FFB47B' },
+  { bg: '#1A7A4A', text: '#4DFFA0' },
+  { bg: '#6A1EAA', text: '#D47BFF' },
+]
+// Text: SpaceGrotesk-Bold, size = avatarSize / 3
+// Active/profile ring: 2px border lime
+```
+
+---
+
+### AvatarStack.tsx
+```tsx
+// Overlapping row, margin-left -8px per item
+// Max 4 shown + "+N" circle (bg cardBorder, text textMuted)
+// Used in: prize pool cards, challenge lists
+```
+
+---
+
+### SectionHeader.tsx
+```tsx
+// ALL CAPS label + optional right action
+<View style={{flexDirection:'row', justifyContent:'space-between', paddingHorizontal:spacing.lg, marginBottom:spacing.sm}}>
+  <Label>{title}</Label>
+  {action && <Caption style={{color:colors.lime}}>{action}</Caption>}
+</View>
+```
+
+---
+
+### StreakBar.tsx
+```tsx
+// N circular nodes in a row
+// done:    bg lime, text #080810, size 32
+// today:   border 1.5px lime, text lime, Reanimated pulse scale 1→1.1→1 every 2s
+// upcoming: bg card, border cardBorder, text textDim
+// Gap: 6px between nodes
+// Text: SpaceGrotesk-Bold 10px
+```
+
+---
+
+### PrizePoolHero.tsx
+```tsx
+// Used in: challenge detail, active challenge card
+// bg: greenCard, border: greenBorder
+// Layout:
+//   LABEL — "PRIZE POOL" SectionHeader style
+//   DisplayNumber — the amount (animate with NumberTicker)
+//   Caption — "Split among qualifiers"
+//   AvatarStack + "34 participants" caption
+```
+
+---
+
+### NumberTicker.tsx (Reanimated)
+```tsx
+// Animated shared value counts from old → new on change
+// Always SpaceMono-Bold
+// Used for: prize pool, wallet balance, streak count
+```
+
+---
+
+### InviteCard.tsx (NEW)
+```tsx
+// Shown inside challenge detail + create challenge screens
+// bg: card, border: cardBorder, radius: cardSm
+// Left: invite link text (mono, muted, truncated)
+// Right: copy icon (lime) + share icon
+// Tap copy → haptic feedback + "Copied!" toast
+// Tap share → React Native Share.share({ url, message })
+```
+
+---
+
+### TabBar.tsx (Custom — replaces Expo Router default)
+```tsx
+// 5 tabs: Home | Challenges | Leaderboard | Wallet | Profile
+// bg: bg color, top border 1px divider
+// Inactive icon: Ionicons outline 22px, color textDim
+// Active icon: color lime
+// Active indicator: 4px circle dot directly below icon, color lime
+// No text labels — icons only
+// Tab order: house | trophy | chart-bar | wallet | person-circle
+```
+
+---
+
+## SCREEN REDESIGNS
+
+### Welcome Screen (app/(auth)/welcome.tsx)
+
+Layout (full screen, bg=bg):
+- Top 35%: wordmark centered
+  - "Quit" → SpaceGrotesk-Bold 52px textPrimary
+  - "Scroll." → SpaceGrotesk-Bold 52px lime
+  - Line height tight: 1.05
+- Below wordmark: Body text "Quit scrolling. Get paid." textMuted
+- Background: 8 social media app icons scattered, 36px, opacity 0.06, random positions, Moti floating animation (each different duration 6-12s, y offset ±10px loop)
+- Bottom 25%: 
+  - Primary button "Get started"
+  - Ghost button "I have an account"
+  - 10px gap between
+  - Both full width with 20px horizontal padding
+
+---
+
+### Onboarding (app/(onboarding)/)
+
+Step indicator: thin 2px progress bar full width, lime fill, card bg unfilled
+All step screens: bg=surface, SafeAreaView
+
+Step 1 — Profile:
+- "Who are you?" Title, 28px top padding
+- Avatar picker: 72px circle, tap to open image picker, lime ring on selection
+- Username input: inputBg, inputBorder, SpaceGrotesk 14px, radius input
+- Display name input: same style
+- Real-time username check: green checkmark or red X right-aligned inside input
+
+Step 2 — Choose apps:
+- "What are you quitting?" Title
+- Subtitle: "You can always change this later" Body muted
+- Grid 2 columns, each 155px wide:
+  - Card: app icon 40px center + name SpaceGrotesk-Medium 12px below
+  - Unselected: card default style
+  - Selected: Active card style (lime border + limeTint bg) + lime checkmark top-right corner 14px
+  - Apps: Instagram, TikTok, Twitter/X, YouTube, Facebook, Snapchat, Reddit, Pinterest
+
+Step 3 — Payment:
+- "Add payment method" Title
+- "Required to join paid challenges" Body muted
+- Stripe card input (Stripe React Native SDK)
+- "Why do we need this?" expandable info row
+- Ghost "Skip for now" below primary button
+
+---
+
+### Home Tab (app/(tabs)/home.tsx)
+
+StatusBar: dark-content
+Background: bg
+
+Header (no card, inline):
+```
+padding: 20px horizontal, 16px top
+Left:
+  "Good morning," Caption muted
+  "[Name]" Title (20px)
+Right:
+  Notification bell: 32px circle card bg, bell icon textMuted
+  Red dot 6px if unread
+```
+
+Active Challenge Card (Card component, mx=16):
+```
+Top row:
+  Left: challenge name, Body color textSecondary
+  Right: "Active" Badge lime
+  
+PRIZE POOL SectionHeader
+DisplayNumber — amount, lime, Space Mono 700 36px
+"34 participants · 7 days" Caption muted
+
+Divider
+
+StatRow (3 items, separated by dividers):
+  Days Left: MonoSm white
+  Entry Fee: MonoSm lime  
+  Streak 🔥: MonoSm white
+
+StreakBar component (8px top margin)
+
+Primary Button "Check in today →" (full width, 48px height)
+  → Pulses: Reanimated loop subtle scale 1.0→1.02→1.0 every 3s if not checked in
+```
+
+SectionHeader "Your feed"
+
+Activity feed (FlatList):
+```
+Each item: bg card, border cardBorder, radius cardSm, padding 10px 12px
+Row: 
+  Left: colored dot 6px (lime for wins, danger for flags)
+  Text: Body "[username]" (textPrimary) + event description (textSecondary)
+  Right: Caption timestamp
+```
+
+SectionHeader "Recommended" + "See all" Caption lime right
+
+Horizontal scroll challenges (snap, pagingEnabled):
+```
+Each card: 240px wide, Card, mx 8:
+  Apps row: 24px icons overlapping
+  DisplayNumber-style prize: MonoLg lime
+  Row: duration Badge ghost + entry Badge ghost
+  AvatarStack + "34 joined" Caption
+  Secondary button "Join →"
+```
+
+---
+
+### Challenges Tab (app/(tabs)/challenges.tsx)
+
+Header:
+```
+"Challenges" Title
+Right: "+" icon button (lime, 36px circle, card bg)
+  → navigates to create challenge
+```
+
+Filter row (horizontal scroll, no show scrollbar):
+```
+Pills: All | Today | This Week | Friends Only | My Challenges
+SpaceGrotesk-Medium 11px
+Active pill: lime variant
+Inactive: ghost variant
+```
+
+Challenge list (FlatList):
+```
+Each ChallengeCard (Card, mb=10):
+  Top: apps row 20px icons + challenge name Heading
+  Prize: MonoLg lime + "prize pool" Label beside
+  Row: duration + entry fee + time left Badges
+  Bottom row: AvatarStack + "Join →" Secondary button
+```
+
+---
+
+### Challenge Detail (app/challenge/[id].tsx)
+
+```
+Back button row: arrow icon + challenge title + share icon
+
+Badge row: status + duration + entry fee
+
+PrizePoolHero (full width card)
+
+MetaTrio (3 equal columns, Card each):
+  Time left | Est. payout (lime) | % Still clean
+
+SectionHeader "Avoiding"
+Apps badges row (lime pills)
+
+SectionHeader "Invite friends" ← NEW
+InviteCard component:
+  Shows: qs.app/c/[CODE]
+  Copy button + Share button
+  
+SectionHeader "Participants" + expand toggle
+Participant list (top 5):
+  Avatar + username + streak dots (3 small circles) + status badge
+
+SectionHeader "Rules"
+Card with rules list (bullet points, lime 4px dots, Body text)
+
+Primary button: "Join for $[fee] →"
+```
+
+---
+
+### Daily Check-in (app/challenge/checkin/[id].tsx)
+
+```
+"Day [X] of [Y]" Title
+MonoSm "#[challengeName]" Caption lime
+
+Big status card (Card, active border if toggled):
+  "I stayed clean today" Heading
+  Custom toggle right side:
+    Off: bg cardBorder track, white thumb
+    On:  bg lime track, dark thumb
+    Reanimated spring transition
+  When toggled on: card border transitions to lime
+
+Apps reminder row:
+  Each app: 28px icon + name Caption + red X icon if still avoiding
+  
+Screenshot card (Card):
+  If empty:
+    Upload icon 24px lime centered
+    "Upload Screen Time proof" Heading center
+    Platform instruction Caption center
+    Ghost button "Choose screenshot"
+  If uploaded:
+    Thumbnail 60px with green checkmark overlay
+    "Screenshot added" Body lime
+    "Change" Caption right
+
+Buddy card (Card, if buddy assigned):
+  Avatar sm + "Waiting for [buddy]" Body
+  Status badge: Pending / Confirmed / Flagged
+
+Primary button "Submit check-in →"
+
+Completion state (replaces above when submitted):
+  Reanimated: circle expands from center (lime, scale 0→1, opacity 1→0)
+  Then: "Day [X] complete!" Title 28px center
+  Then: confetti (react-native-confetti-cannon, colors: ['#D4FF00', '#FFFFFF'])
+  Then: Back to home button
+```
+
+---
+
+### Create Challenge (app/challenge/create.tsx) ← NEW SCREEN
+
+```
+"Create challenge" Title
+Subtitle: "Friends & family can join with your invite link" Body muted
+
+SECTION: "Challenge name"
+TextInput (full width, inputBg, inputBorder, SpaceGrotesk 15px)
+Placeholder: "e.g. No Instagram November"
+
+SECTION: "Duration"
+Pill selector row: 1 day | 3 days | 7 days | 14 days | 30 days
+Active: lime pill, Inactive: ghost pill
+
+SECTION: "Entry fee"
+Pill selector row: Free | $2 | $5 | $10 | $25 | $50
+Active: lime pill
+Note: "Free challenges have no prize pool" Caption muted (shown when Free selected)
+
+SECTION: "Apps to avoid"
+Same 2-col grid as onboarding step 2 (reuse component)
+
+SECTION: "Challenge type"
+Two large cards side by side (2-col grid):
+  Public card:
+    Globe icon 24px lime
+    "Public" Heading
+    "Anyone can join" Body muted
+    Selected: active card border
+  Private card:
+    Lock icon 24px lime
+    "Private" Heading
+    "Invite only" Body muted
+    Selected: active card border
+
+SECTION: "Invite friends & family" (shown when Private selected) ← NEW
+```
+
+---
+
+### Invite Friends Flow (inside Create Challenge + Challenge Detail) ← NEW
+
+InviteFriendsSheet (bottom sheet, react-native-bottom-sheet):
+```
+Handle bar at top
+"Invite to challenge" Heading
+Subtitle: "Share this link or search QuitScroll users" Body muted
+
+Invite link block:
+  Card with invite URL: qs.app/c/[CODE]
+  Two buttons side by side:
+    "Copy link" Ghost button (copy icon)
+    "Share" Primary button (share icon)
+    Share → React Native Share.share({ url, message: "Join my QuitScroll challenge..." })
+
+Divider with "or find friends" Caption center
+
+Search input:
+  inputBg, search icon left, "Search by username" placeholder
+  Real-time search against Supabase users table
+  Results list below:
+    Each: Avatar sm + displayName + username + "Invite" Ghost button
+    When invited: "Invited ✓" lime text
+
+"From your contacts" Section (optional, ios only):
+  Request contacts permission
+  Match phone numbers against Supabase
+  Show matched users + "Invite via SMS" for non-users
+
+Pending invites list:
+  Each: Avatar + name + "Pending" Badge ghost
+  "Resend" Caption right
+```
+
+---
+
+### Profile Tab (app/(tabs)/profile.tsx) ← NEW TAB
+
+```
+SafeAreaView, bg=surface, ScrollView
+
+=== PROFILE HEADER ===
+Center aligned, padding top 24px:
+
+Avatar xl (72px) with lime ring border 2.5px
+Tap → ImagePicker to change photo
+"Change photo" Caption lime below (8px margin)
+
+displayName Title
+"@username" Caption muted
+"Member since [month year]" Caption muted (4px below)
+
+Trust score pill:
+  ≥ 95: lime (pill-lime)
+  80-94: warning
+  < 80:  danger
+  Text: "Trust: [score]" SpaceGrotesk-SemiBold 11px
+
+=== STATS GRID ===
+2x2 grid, gap 8px, mx 16px, mt 16px:
+  Cell 1: MonoLg lime "$[totalEarned]" → "Total Earned" Label
+  Cell 2: MonoLg white "[challengesWon]" → "Challenges Won" Label
+  Cell 3: MonoLg white "[currentStreak]d" → "Streak" Label  
+  Cell 4: MonoLg white "[leagueName]" → "League" Label
+
+=== LEAGUE CARD ===
+Card, mx 16px, mt 8px:
+  Left: league emoji large (24px) + "Silver League" Heading + "12 days to Gold" Body muted
+  Right: progress bar (bg cardBorder, fill lime, height 4px, radius 2, width 120px)
+  
+=== CREATE A CHALLENGE CTA ===
+Card, mx 16px, mt 8px, active lime border:
+  Row: left content + right "+" icon lime 20px
+  "Create a challenge" Heading
+  "Set the rules. Invite friends. Get paid." Body muted
+  Tap → navigate to create challenge screen
+
+=== ACTIVE CHALLENGES ===
+SectionHeader "Your Challenges" + "See all" right
+List (max 3 shown):
+  Each row: Card sm, row layout:
+    Left: challenge name Body + duration Caption muted
+    Right: status Badge + prize amount Caption lime
+
+=== INVITE FRIENDS ===
+SectionHeader "Invite Friends" ← NEW
+Card, mx 16px:
+  Row: person-add icon lime 20px left
+  "Invite friends to QuitScroll" Heading
+  "They join your challenge and you both get a $2 bonus" Body muted
+  Secondary button "Share invite link" below
+
+=== MY HISTORY ===
+SectionHeader "History"
+FlatList:
+  Each item: Card sm, row:
+    Left: challenge name Body + date Caption muted
+    Right: Badge lime "Won +$XX" or Badge ghost "Completed" or Badge danger "Missed"
+
+=== SETTINGS ===
+SectionHeader "Settings"
+Settings rows (each: bg card, border cardBorder, radius cardSm, mb 4px):
+  "Notifications" → chevron right
+  "Payment methods" → chevron right
+  "Privacy & data" → chevron right
+  "Help & support" → chevron right
+
+Danger zone:
+  "Sign out" row: text color danger, no chevron
+```
+
+---
+
+### Leaderboard Tab (app/(tabs)/leaderboard.tsx)
+
+```
+"Leagues" Title
+
+LeagueCard (full width, mx 16px)
+
+Tab switcher: "Global" | "Friends" | "This Week"
+Active tab: SpaceGrotesk-Bold lime, bottom border 2px lime
+Inactive: SpaceGrotesk-Medium textMuted
+
+Rank list (FlatList):
+  Each row: Card, mb 4px:
+    Rank: MonoSm textMuted (1=🥇 2=🥈 3=🥉)
+    Avatar md
+    Left column: displayName Heading + "@username" Caption muted
+    Right column: MonoSm lime "[X] days" + Caption muted "$[earned]"
+    
+  YOUR row: active card border (lime), rank number in lime
+
+Records section (SectionHeader "Records"):
+  3 Cards stacked:
+    Each: left icon 20px lime + stat name Body + MonoSm lime value right
+    🏆 Most earned | 🔥 Longest streak | 🎯 Most wins
+```
+
+---
+
+### Wallet Tab (app/(tabs)/wallet.tsx)
+
+```
+"Wallet" Title, padding 20px top
+
+Balance card (greenCard bg, greenBorder):
+  "AVAILABLE BALANCE" SectionHeader style label
+  NumberTicker → MonoLg lime 32px (animates on load)
+  "+ $[pending] pending from active challenge" Caption muted
+  Secondary button "Withdraw to bank →"
+
+Stats row (2-col grid, mx 16px, mt 8px, mb 16px):
+  Total Earned: MonoSm lime
+  Total Staked: MonoSm white
+
+Filter pills row:
+  All | Entries | Winnings | Withdrawals
+  lime active, ghost inactive
+
+Transaction list (FlatList):
+  Divider between items (1px divider color)
+  Each TransactionRow:
+    Left circle icon 28px:
+      Win: limeTint bg + arrow-up lime
+      Entry: dangerTint bg + arrow-down danger
+      Withdrawal: card bg + bank icon textMuted
+    Center: 
+      description Body textPrimary
+      date Caption muted
+    Right: MonoSm amount
+      Positive: lime
+      Negative: danger
+      Neutral: textMuted
+```
+
+---
+
+## ANIMATIONS (implement last)
+
+All via React Native Reanimated 3 + Moti:
+
+1. **NumberTicker**: spring animation, count up from 0 on mount, count up/down on value change
+2. **Check-in button**: loop scale 1.0→1.02→1.0, 3s period, only if not checked in today
+3. **Today streak dot**: loop scale 1.0→1.12→1.0, 2s period
+4. **Card press**: withSpring scale 0.97 on pressIn, back to 1.0 on pressOut
+5. **Tab icons**: withSpring bounce (scale 0.8→1.1→1.0) when tab becomes active
+6. **Check-in success**: expanding lime circle (Reanimated circle scale + opacity), then confetti
+7. **Welcome floating icons**: Moti loop, y offset ±10px, each icon different duration (6000-12000ms)
+8. **Bottom sheet**: react-native-bottom-sheet (snap 50% / 90%)
+9. **Leaderboard rows**: staggered FadeInDown with 60ms delay per row index
+10. **Prize pool card**: subtle border opacity pulse 0.4→1.0→0.4, 4s loop (lime border)
+
+---
+
+## IMPLEMENTATION RULES
+
+1. Every screen background: bg (#080810) — no exceptions
+2. StatusBar: 'dark-content' on all screens
+3. Space Grotesk for ALL text, Space Mono for ALL numbers
+4. Lime (#D4FF00) used for: active states, CTA buttons, money amounts, selected items, icons on active tab — nothing else
+5. No gradients (except greenCard which is just a bg tint, not gradient)
+6. No shadows
+7. All interactive elements: minimum 44x44pt touch target
+8. SafeAreaView on every screen
+9. All FlatLists: keyExtractor + getItemLayout for performance
+10. Loading states: skeleton screens (bg card, animated opacity 0.3→0.7→0.3)
+11. Empty states: centered illustration placeholder + Body muted text + Primary button CTA
+
+---
+
+## TAB BAR CONFIG
+
+```tsx
+// 5 tabs total:
+Home        → ti-home         (was 4 tabs, add Profile as 5th)
+Challenges  → ti-trophy
+Leaderboard → ti-chart-bar
+Wallet      → ti-wallet
+Profile     → ti-user-circle  ← NEW
+
+// Remove profile from nested routes and promote to tab
+// Update all "view profile" navigations to use tab
+```
+
+---
+
+## BUILD ORDER
+
+1. Install fonts + set up theme.ts
+2. Build all components/ui/ (Typography, Card, Button, Badge, Avatar, AvatarStack, StreakBar, SectionHeader, NumberTicker, InviteCard, InviteFriendsSheet)
+3. Update TabBar to 5 tabs
+4. Redesign Welcome + Onboarding screens
+5. Redesign Home tab
+6. Redesign Challenges tab + Challenge detail
+7. Add Create Challenge screen
+8. Redesign Check-in screen
+9. Redesign Leaderboard tab
+10. Redesign Wallet tab
+11. Build Profile tab (NEW)
+12. Wire up invite friends flow everywhere
+13. Add all animations
+14. Final polish: loading states, empty states, error states

@@ -1,170 +1,151 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIconRow } from '@/components/challenges/AppIconRow';
-import { PrizePoolCounter } from '@/components/challenges/PrizePoolCounter';
-import { StreakBar } from '@/components/checkin/StreakBar';
+import { PrizePoolHero } from '@/components/challenges/PrizePoolHero';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { useColors } from '@/hooks/useColors';
+import { InviteCard } from '@/components/ui/InviteCard';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Body, Caption, Heading, Label, MonoSm, Title } from '@/components/ui/Typography';
+import { colors, spacing, radius } from '@/constants/theme';
 import { useChallengeStore } from '@/stores/challengeStore';
 import { useWalletStore } from '@/stores/walletStore';
 
-const MOCK_PARTICIPANTS = [
-  { name: 'Sarah M', streak: 5, status: 'active' },
-  { name: 'Mike Q', streak: 5, status: 'active' },
-  { name: 'Jess Z', streak: 4, status: 'active' },
-  { name: 'Alex J', streak: 3, status: 'qualified' },
-];
+const PARTICIPANTS = ['Sarah M', 'Mike Q', 'Jess Z', 'Alex J', 'David C', 'Emma W'];
+const PARTICIPANT_STREAKS = [7, 7, 6, 5, 4, 3];
 
 export default function ChallengeDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const colors = useColors();
-  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { challenges, joinChallenge } = useChallengeStore();
   const { balanceCents, deductStake } = useWalletStore();
   const [joining, setJoining] = useState(false);
 
-  const challenge = challenges.find((c) => c.id === id);
-  if (!challenge) return null;
+  const c = challenges.find((x) => x.id === id);
+  if (!c) return null;
 
   const topPad = insets.top + (Platform.OS === 'web' ? 67 : 0);
   const bottomPad = insets.bottom + (Platform.OS === 'web' ? 34 : 20);
+  const inviteCode = `${c.id}X${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
   const handleJoin = () => {
-    if (challenge.entryFeeCents > 0 && balanceCents < challenge.entryFeeCents) {
-      Alert.alert('Insufficient funds', 'Add funds to your wallet first');
-      return;
+    if (c.entryFeeCents > 0 && balanceCents < c.entryFeeCents) {
+      Alert.alert('Insufficient funds', 'Add funds to your wallet first'); return;
     }
-    Alert.alert(
-      'Join Challenge',
-      `Entry fee: $${(challenge.entryFeeCents / 100).toFixed(2)}\n\nYou'll be charged immediately. Stay clean to win!`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Join & Pay',
-          onPress: () => {
-            setJoining(true);
-            setTimeout(() => {
-              joinChallenge(challenge.id, challenge.entryFeeCents);
-              if (challenge.entryFeeCents > 0) deductStake(challenge.entryFeeCents, challenge.title);
-              setJoining(false);
-              Alert.alert('Joined!', "You're in. Stay clean and check in daily.", [{ text: 'Got it', onPress: () => router.back() }]);
-            }, 1000);
-          },
-        },
-      ],
-    );
+    Alert.alert('Join Challenge', `Entry: $${(c.entryFeeCents / 100).toFixed(2)}\n\nStay clean to win!`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Join & Pay', onPress: () => {
+        setJoining(true);
+        setTimeout(() => {
+          joinChallenge(c.id, c.entryFeeCents);
+          if (c.entryFeeCents > 0) deductStake(c.entryFeeCents, c.title);
+          setJoining(false);
+          Alert.alert('Joined! 🎉', "Check in daily to stay qualified.", [{ text: 'Got it', onPress: () => router.back() }]);
+        }, 900);
+      }},
+    ]);
   };
 
-  const statusVariant = challenge.status === 'active' ? 'success' : challenge.status === 'upcoming' ? 'primary' : 'muted';
+  const statusVariant = c.status === 'active' ? 'lime' : c.status === 'upcoming' ? 'warning' : 'ghost';
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <ScrollView contentContainerStyle={[styles.content, { paddingTop: topPad + 16, paddingBottom: bottomPad + 80 }]} showsVerticalScrollIndicator={false}>
-        <Pressable onPress={() => router.back()} style={styles.back}>
-          <Ionicons name="arrow-back" size={24} color={colors.foreground} />
-        </Pressable>
-
-        <View style={styles.titleRow}>
-          <Badge label={challenge.status.toUpperCase()} variant={statusVariant} />
-          {challenge.isJoined && <Badge label="JOINED" variant="primary" />}
-        </View>
-        <Text style={[styles.title, { color: colors.foreground }]}>{challenge.title}</Text>
-        <Text style={[styles.creator, { color: colors.mutedForeground }]}>by @{challenge.creatorName}</Text>
-
-        <PrizePoolCounter cents={challenge.prizePoolCents} size="lg" />
-
-        <AppIconRow appIds={challenge.targetApps} size={24} style={styles.appRow} />
-
-        <View style={styles.metaGrid}>
-          <Card style={styles.metaCard} padding={14}>
-            <Ionicons name="calendar-outline" size={20} color={colors.primary} />
-            <Text style={[styles.metaVal, { color: colors.foreground }]}>{challenge.durationDays}</Text>
-            <Text style={[styles.metaLabel, { color: colors.mutedForeground }]}>Days</Text>
-          </Card>
-          <Card style={styles.metaCard} padding={14}>
-            <Ionicons name="cash-outline" size={20} color={colors.primary} />
-            <Text style={[styles.metaVal, { color: colors.foreground }]}>${(challenge.entryFeeCents / 100).toFixed(0)}</Text>
-            <Text style={[styles.metaLabel, { color: colors.mutedForeground }]}>Entry</Text>
-          </Card>
-          <Card style={styles.metaCard} padding={14}>
-            <Ionicons name="people-outline" size={20} color={colors.primary} />
-            <Text style={[styles.metaVal, { color: colors.foreground }]}>{challenge.participants}</Text>
-            <Text style={[styles.metaLabel, { color: colors.mutedForeground }]}>Players</Text>
-          </Card>
-          <Card style={styles.metaCard} padding={14}>
-            <Ionicons name="time-outline" size={20} color={colors.primary} />
-            <Text style={[styles.metaVal, { color: colors.foreground }]}>{challenge.daysLeft}</Text>
-            <Text style={[styles.metaLabel, { color: colors.mutedForeground }]}>Days Left</Text>
-          </Card>
+        <View style={styles.backRow}>
+          <Pressable onPress={() => router.back()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
+          </Pressable>
+          <Title style={{ flex: 1 }} numberOfLines={1}>{c.title}</Title>
+          <Pressable onPress={() => Share.share({ message: `Join my QuitScroll challenge: qs.app/c/${inviteCode}` })} style={styles.shareBtn}>
+            <Ionicons name="share-outline" size={20} color={colors.textSecondary} />
+          </Pressable>
         </View>
 
-        {challenge.isJoined && (
-          <>
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Your Progress</Text>
-            <Card padding={16}>
-              <StreakBar totalDays={challenge.durationDays} completedDays={challenge.streakDays} />
-              <Text style={[styles.streakText, { color: colors.mutedForeground }]}>{challenge.streakDays} of {challenge.durationDays} days completed</Text>
+        <View style={styles.badgeRow}>
+          <Badge label={c.status} variant={statusVariant} />
+          <Badge label={`${c.durationDays} days`} variant="ghost" />
+          <Badge label={`$${(c.entryFeeCents / 100).toFixed(0)} entry`} variant="ghost" />
+        </View>
+
+        <PrizePoolHero cents={c.prizePoolCents} participantNames={PARTICIPANTS.slice(0, c.participants > 6 ? 6 : c.participants)} style={styles.hero} />
+
+        <View style={styles.metaTrio}>
+          {[
+            { label: 'Time Left', value: `${c.daysLeft}d`, color: colors.textPrimary },
+            { label: 'Est. Payout', value: `$${((c.prizePoolCents * 0.9) / Math.max(1, Math.round(c.participants * 0.7)) / 100).toFixed(0)}`, color: colors.lime },
+            { label: 'Still Clean', value: `${Math.round(70 + Math.random() * 20)}%`, color: colors.textPrimary },
+          ].map((m) => (
+            <Card key={m.label} style={styles.metaCard} padding={spacing.md}>
+              <Label>{m.label}</Label>
+              <MonoSm style={[{ marginTop: 6 }, { color: m.color }]}>{m.value}</MonoSm>
             </Card>
-          </>
-        )}
+          ))}
+        </View>
 
-        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Participants</Text>
+        <SectionHeader title="Avoiding" style={styles.sh} />
+        <View style={styles.appBadges}>
+          {c.targetApps.map((appId) => (
+            <Badge key={appId} label={appId} variant="lime" />
+          ))}
+        </View>
+
+        <SectionHeader title="Invite friends" style={styles.sh} />
+        <InviteCard code={inviteCode} challengeTitle={c.title} />
+
+        <SectionHeader title="Participants" style={styles.sh} />
         <Card padding={0} style={{ overflow: 'hidden' }}>
-          {MOCK_PARTICIPANTS.map((p, i) => (
-            <View key={p.name} style={[styles.participantRow, { borderBottomColor: colors.border, borderBottomWidth: i < MOCK_PARTICIPANTS.length - 1 ? 1 : 0 }]}>
-              <Avatar name={p.name} size={36} />
-              <Text style={[styles.participantName, { color: colors.foreground }]}>{p.name}</Text>
-              <View style={styles.participantRight}>
-                <Text style={[styles.participantStreak, { color: colors.primary }]}>{p.streak}d streak</Text>
-                <Badge label={p.status === 'qualified' ? 'QUALIFIED' : 'ACTIVE'} variant={p.status === 'qualified' ? 'success' : 'muted'} size="sm" />
+          {PARTICIPANTS.slice(0, 5).map((name, i) => (
+            <View key={name} style={[styles.participantRow, { borderBottomWidth: i < 4 ? 1 : 0, borderBottomColor: colors.divider }]}>
+              <Avatar name={name} size="sm" />
+              <View style={{ flex: 1, marginLeft: spacing.md }}>
+                <Body style={{ color: colors.textPrimary }}>{name}</Body>
+                <View style={styles.streakDots}>
+                  {Array.from({ length: 3 }).map((_, j) => (
+                    <View key={j} style={[styles.streakDot, { backgroundColor: j < Math.min(PARTICIPANT_STREAKS[i], 3) ? colors.lime : colors.cardBorder }]} />
+                  ))}
+                </View>
               </View>
+              <Badge label={PARTICIPANT_STREAKS[i] >= 5 ? 'Active' : 'Active'} variant="lime" />
             </View>
           ))}
         </Card>
 
-        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Rules</Text>
-        <Card padding={16}>
+        <SectionHeader title="Rules" style={styles.sh} />
+        <Card padding={spacing.lg}>
           {[
-            'Check in daily with a screenshot of your Screen Time report',
-            'Your buddy must confirm each check-in',
-            '2 flags = disqualified from prize pool',
-            'Prize pool distributed equally among qualified participants',
-            '10% platform fee deducted from prize pool',
+            'Check in daily with a Screen Time screenshot',
+            'Buddy must confirm each check-in within 24 hours',
+            '2 missed or flagged check-ins = disqualification',
+            'Prize pool split equally among qualified participants',
+            '10% platform fee deducted from total prize pool',
           ].map((rule, i) => (
             <View key={i} style={styles.ruleRow}>
-              <View style={[styles.ruleDot, { backgroundColor: colors.primary }]} />
-              <Text style={[styles.ruleText, { color: colors.mutedForeground }]}>{rule}</Text>
+              <View style={[styles.ruleDot, { backgroundColor: colors.lime }]} />
+              <Body style={{ flex: 1 }}>{rule}</Body>
             </View>
           ))}
         </Card>
       </ScrollView>
 
-      {!challenge.isJoined && (
-        <View style={[styles.ctaBar, { borderTopColor: colors.border, paddingBottom: bottomPad + 8, backgroundColor: colors.background }]}>
+      {!c.isJoined && (
+        <View style={[styles.ctaBar, { borderTopColor: colors.divider, paddingBottom: bottomPad + 8, backgroundColor: colors.bg }]}>
           <View>
-            <Text style={[styles.ctaFee, { color: colors.foreground }]}>${(challenge.entryFeeCents / 100).toFixed(2)} entry</Text>
-            <Text style={[styles.ctaSub, { color: colors.mutedForeground }]}>Prize pool: ${(challenge.prizePoolCents / 100).toFixed(0)}</Text>
+            <Heading>${(c.entryFeeCents / 100).toFixed(2)}</Heading>
+            <Caption>entry fee</Caption>
           </View>
-          <Button title="Join Challenge" onPress={handleJoin} loading={joining} style={styles.ctaBtn} />
+          <Button title={`Join for $${(c.entryFeeCents / 100).toFixed(0)} →`} onPress={handleJoin} loading={joining} style={{ minWidth: 160 }} />
         </View>
       )}
-
-      {challenge.isJoined && challenge.status === 'active' && (
-        <View style={[styles.ctaBar, { borderTopColor: colors.border, paddingBottom: bottomPad + 8, backgroundColor: colors.background }]}>
-          <Button
-            title="Check In Today"
-            onPress={() => router.push(`/challenge/checkin/${challenge.id}` as any)}
-            size="lg"
-            style={styles.fullCta}
-          />
+      {c.isJoined && c.status === 'active' && (
+        <View style={[styles.ctaBar, { borderTopColor: colors.divider, paddingBottom: bottomPad + 8, backgroundColor: colors.bg }]}>
+          <Button title="Check in today →" onPress={() => router.push(`/challenge/checkin/${c.id}` as any)} size="lg" style={{ flex: 1 }} />
         </View>
       )}
     </View>
@@ -173,28 +154,20 @@ export default function ChallengeDetail() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingHorizontal: 20 },
-  back: { marginBottom: 20 },
-  titleRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  title: { fontFamily: 'Syne_700Bold', fontSize: 26, marginBottom: 4 },
-  creator: { fontFamily: 'DMSans_400Regular', fontSize: 14, marginBottom: 20 },
-  appRow: { marginTop: 16, marginBottom: 20 },
-  metaGrid: { flexDirection: 'row', gap: 10, marginTop: 20, marginBottom: 24 },
-  metaCard: { flex: 1, alignItems: 'center', gap: 4 },
-  metaVal: { fontFamily: 'Syne_700Bold', fontSize: 20 },
-  metaLabel: { fontFamily: 'DMSans_400Regular', fontSize: 11 },
-  sectionTitle: { fontFamily: 'Syne_700Bold', fontSize: 18, marginTop: 24, marginBottom: 12 },
-  streakText: { fontFamily: 'DMSans_400Regular', fontSize: 13, marginTop: 10 },
-  participantRow: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  participantName: { fontFamily: 'DMSans_700Bold', fontSize: 14, flex: 1 },
-  participantRight: { alignItems: 'flex-end', gap: 4 },
-  participantStreak: { fontFamily: 'Syne_700Bold', fontSize: 13 },
-  ruleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 10 },
-  ruleDot: { width: 6, height: 6, borderRadius: 3, marginTop: 6 },
-  ruleText: { fontFamily: 'DMSans_400Regular', fontSize: 13, lineHeight: 20, flex: 1 },
-  ctaBar: { paddingHorizontal: 20, paddingTop: 16, borderTopWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  ctaFee: { fontFamily: 'Syne_700Bold', fontSize: 18 },
-  ctaSub: { fontFamily: 'DMSans_400Regular', fontSize: 12 },
-  ctaBtn: { minWidth: 140 },
-  fullCta: { width: '100%' },
+  content: { paddingHorizontal: spacing.lg },
+  backRow: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.lg, gap: spacing.md },
+  backBtn: { padding: 4 },
+  shareBtn: { padding: 4 },
+  badgeRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginBottom: spacing.xl },
+  hero: { marginBottom: spacing.md },
+  metaTrio: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.md },
+  metaCard: { flex: 1, alignItems: 'center' },
+  sh: { paddingHorizontal: 0, marginTop: spacing.xl, marginBottom: spacing.md },
+  appBadges: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  participantRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.md },
+  streakDots: { flexDirection: 'row', gap: 4, marginTop: 4 },
+  streakDot: { width: 8, height: 8, borderRadius: 4 },
+  ruleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, marginBottom: 10 },
+  ruleDot: { width: 5, height: 5, borderRadius: 3, marginTop: 7 },
+  ctaBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingTop: spacing.lg, borderTopWidth: 1, gap: spacing.md },
 });

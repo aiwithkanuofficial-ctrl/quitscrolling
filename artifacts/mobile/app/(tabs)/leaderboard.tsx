@@ -1,119 +1,111 @@
-import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 
-import { RankRow, LeaderboardEntry } from '@/components/leaderboard/RankRow';
+import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
-import { useColors } from '@/hooks/useColors';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Body, Caption, Heading, Label, MonoSm, Title } from '@/components/ui/Typography';
+import { colors, spacing, radius } from '@/constants/theme';
 
-type Tab = 'global' | 'friends' | 'history';
+type Tab = 'Global' | 'Friends' | 'This Week';
 
-const MOCK_GLOBAL: LeaderboardEntry[] = [
-  { rank: 1, username: 'zen_master', displayName: 'Zen Master', cleanDays: 94, earnedCents: 34000, league: 'diamond' },
-  { rank: 2, username: 'sarah_m', displayName: 'Sarah M', cleanDays: 87, earnedCents: 22000, league: 'gold' },
-  { rank: 3, username: 'mike_quiet', displayName: 'Mike Q', cleanDays: 76, earnedCents: 18700, league: 'gold' },
-  { rank: 4, username: 'jess_zen', displayName: 'Jess Zen', cleanDays: 65, earnedCents: 12400, league: 'silver', isMe: true },
-  { rank: 5, username: 'david_c', displayName: 'David C', cleanDays: 58, earnedCents: 9800, league: 'silver' },
-  { rank: 6, username: 'anon_77', displayName: 'Anon 77', cleanDays: 42, earnedCents: 6500, league: 'bronze' },
-  { rank: 7, username: 'clean_life', displayName: 'Clean Life', cleanDays: 38, earnedCents: 5100, league: 'bronze' },
-  { rank: 8, username: 'scroll_free', displayName: 'Scroll Free', cleanDays: 31, earnedCents: 3200, league: 'stone' },
+const MOCK = [
+  { rank: 1, username: 'zen_master',  displayName: 'Zen Master',  days: 94, earned: 34000, league: 'diamond', isMe: false },
+  { rank: 2, username: 'sarah_m',     displayName: 'Sarah M',     days: 87, earned: 22000, league: 'gold',    isMe: false },
+  { rank: 3, username: 'mike_quiet',  displayName: 'Mike Q',      days: 76, earned: 18700, league: 'gold',    isMe: false },
+  { rank: 4, username: 'you',         displayName: 'You',         days: 65, earned: 12400, league: 'silver',  isMe: true  },
+  { rank: 5, username: 'david_c',     displayName: 'David C',     days: 58, earned: 9800,  league: 'silver',  isMe: false },
+  { rank: 6, username: 'anon_77',     displayName: 'Anon 77',     days: 42, earned: 6500,  league: 'bronze',  isMe: false },
+  { rank: 7, username: 'clean_life',  displayName: 'Clean Life',  days: 38, earned: 5100,  league: 'bronze',  isMe: false },
+  { rank: 8, username: 'scrollfree',  displayName: 'ScrollFree',  days: 31, earned: 3200,  league: 'stone',   isMe: false },
 ];
 
-const LEAGUES = [
-  { name: 'Stone', key: 'stone', icon: '🪨', color: '#888888' },
-  { name: 'Bronze', key: 'bronze', icon: '🥉', color: '#CD7F32' },
-  { name: 'Silver', key: 'silver', icon: '🥈', color: '#C0C0C0' },
-  { name: 'Gold', key: 'gold', icon: '🥇', color: '#FFD700' },
-  { name: 'Diamond', key: 'diamond', icon: '💎', color: '#00BFFF' },
-];
+const LEAGUES = ['🪨', '🥉', '🥈', '🥇', '💎'];
+const LEAGUE_NAMES = ['Stone', 'Bronze', 'Silver', 'Gold', 'Diamond'];
 
-const CURRENT_LEAGUE = { name: 'Silver', icon: '🥈', color: '#C0C0C0', progress: 0.62, cleanDaysNeeded: 8 };
+function RankMedal({ rank }: { rank: number }) {
+  if (rank === 1) return <Text style={styles.medal}>🥇</Text>;
+  if (rank === 2) return <Text style={styles.medal}>🥈</Text>;
+  if (rank === 3) return <Text style={styles.medal}>🥉</Text>;
+  return <MonoSm style={{ color: colors.textMuted, width: 32, textAlign: 'center' }}>#{rank}</MonoSm>;
+}
 
 export default function Leaderboard() {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<Tab>('global');
-
+  const [tab, setTab] = useState<Tab>('Global');
+  const TABS: Tab[] = ['Global', 'Friends', 'This Week'];
   const topPad = insets.top + (Platform.OS === 'web' ? 67 : 0);
-  const TABS: { key: Tab; label: string }[] = [
-    { key: 'global', label: 'Global' },
-    { key: 'friends', label: 'Friends' },
-    { key: 'history', label: 'My History' },
-  ];
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <FlatList
-        data={tab === 'global' ? MOCK_GLOBAL : tab === 'friends' ? MOCK_GLOBAL.slice(0, 4) : []}
+        data={MOCK}
         keyExtractor={(item) => item.rank.toString()}
-        showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + (Platform.OS === 'web' ? 34 : 80) }]}
+        showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <>
-            <View style={{ height: topPad + 16 }} />
-            <Text style={[styles.title, { color: colors.foreground }]}>Leaderboard</Text>
+            <View style={{ height: topPad + 20 }} />
+            <Title style={styles.title}>Leagues</Title>
 
-            {/* League Card */}
-            <Card style={styles.leagueCard} padding={20}>
+            <Card style={styles.leagueCard}>
               <View style={styles.leagueTop}>
                 <View>
-                  <Text style={[styles.leagueIcon, { color: CURRENT_LEAGUE.color }]}>{CURRENT_LEAGUE.icon} {CURRENT_LEAGUE.name} League</Text>
-                  <Text style={[styles.leagueSub, { color: colors.mutedForeground }]}>{CURRENT_LEAGUE.cleanDaysNeeded} clean days to Gold</Text>
+                  <Heading>🥈 Silver League</Heading>
+                  <Body style={{ marginTop: 4 }}>12 clean days to Gold</Body>
                 </View>
-                <View style={styles.leagues}>
-                  {LEAGUES.map((l) => (
-                    <Text key={l.key} style={[styles.leagueBadge, { opacity: l.key === 'silver' ? 1 : 0.35 }]}>{l.icon}</Text>
-                  ))}
+                <View style={styles.leagueIcons}>
+                  {LEAGUES.map((l, i) => <Text key={i} style={[styles.leagueIcon, { opacity: i === 2 ? 1 : 0.3 }]}>{l}</Text>)}
                 </View>
               </View>
-              <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
-                <View style={[styles.progressFill, { backgroundColor: CURRENT_LEAGUE.color, width: `${CURRENT_LEAGUE.progress * 100}%` }]} />
+              <View style={[styles.progressTrack, { backgroundColor: colors.cardBorder }]}>
+                <View style={[styles.progressFill, { backgroundColor: colors.lime, width: '62%' }]} />
               </View>
             </Card>
 
-            {/* Tab switcher */}
-            <View style={[styles.tabRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.tabRow}>
               {TABS.map((t) => (
-                <Pressable
-                  key={t.key}
-                  onPress={() => setTab(t.key)}
-                  style={[styles.tabItem, tab === t.key && { backgroundColor: colors.primary }]}
-                >
-                  <Text style={[styles.tabText, { color: tab === t.key ? colors.primaryForeground : colors.mutedForeground }]}>{t.label}</Text>
+                <Pressable key={t} onPress={() => setTab(t)} style={styles.tabItem}>
+                  <Text style={[styles.tabText, { color: tab === t ? colors.lime : colors.textMuted }]}>{t}</Text>
+                  {tab === t && <View style={[styles.tabUnderline, { backgroundColor: colors.lime }]} />}
                 </Pressable>
               ))}
             </View>
           </>
         }
-        renderItem={({ item }) => <RankRow entry={item} />}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Ionicons name="people-outline" size={40} color={colors.mutedForeground} />
-            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>{tab === 'friends' ? 'No friends yet' : 'No history'}</Text>
-          </View>
-        }
-        ListFooterComponent={
-          tab === 'global' ? (
-            <Card style={styles.recordsCard} padding={16}>
-              <Text style={[styles.recordsTitle, { color: colors.foreground }]}>All-Time Records</Text>
-              <View style={styles.recordRow}>
-                <Text style={styles.recordIcon}>🏆</Text>
-                <Text style={[styles.recordLabel, { color: colors.mutedForeground }]}>Most earned:</Text>
-                <Text style={[styles.recordVal, { color: colors.foreground }]}>zen_master — $340</Text>
+        renderItem={({ item, index }) => (
+          <Animated.View entering={FadeInDown.delay(index * 60).springify()}>
+            <Card style={[styles.rankRow]} active={item.isMe} padding={12}>
+              <RankMedal rank={item.rank} />
+              <Avatar name={item.displayName} size="md" ring={item.isMe} />
+              <View style={styles.rankInfo}>
+                <Heading>{item.displayName}</Heading>
+                <Caption style={{ marginTop: 2 }}>@{item.username}</Caption>
               </View>
-              <View style={styles.recordRow}>
-                <Text style={styles.recordIcon}>🔥</Text>
-                <Text style={[styles.recordLabel, { color: colors.mutedForeground }]}>Longest streak:</Text>
-                <Text style={[styles.recordVal, { color: colors.foreground }]}>sarah_m — 28 days</Text>
-              </View>
-              <View style={styles.recordRow}>
-                <Text style={styles.recordIcon}>👥</Text>
-                <Text style={[styles.recordLabel, { color: colors.mutedForeground }]}>Most won:</Text>
-                <Text style={[styles.recordVal, { color: colors.foreground }]}>zen_master — 12</Text>
+              <View style={styles.rankRight}>
+                <MonoSm style={{ color: colors.lime }}>{item.days} days</MonoSm>
+                <Caption style={{ marginTop: 2 }}>${(item.earned / 100).toFixed(0)}</Caption>
               </View>
             </Card>
-          ) : null
+          </Animated.View>
+        )}
+        ListFooterComponent={
+          <View style={{ marginTop: spacing.md }}>
+            <SectionHeader title="Records" style={{ paddingHorizontal: 0 }} />
+            {[
+              { icon: '🏆', label: 'Most earned', value: 'zen_master — $340' },
+              { icon: '🔥', label: 'Longest streak', value: 'sarah_m — 28 days' },
+              { icon: '🎯', label: 'Most wins', value: 'zen_master — 12' },
+            ].map((r) => (
+              <Card key={r.label} style={styles.recordCard} padding={12}>
+                <Text style={styles.recordIcon}>{r.icon}</Text>
+                <Body style={{ flex: 1 }}>{r.label}</Body>
+                <MonoSm style={{ color: colors.lime, fontSize: 12 }}>{r.value}</MonoSm>
+              </Card>
+            ))}
+          </View>
         }
       />
     </View>
@@ -122,25 +114,22 @@ export default function Leaderboard() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  list: { paddingHorizontal: 20 },
-  title: { fontFamily: 'Syne_700Bold', fontSize: 28, marginBottom: 20 },
-  leagueCard: { marginBottom: 16 },
-  leagueTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  leagueIcon: { fontFamily: 'Syne_700Bold', fontSize: 16 },
-  leagueSub: { fontFamily: 'DMSans_400Regular', fontSize: 12, marginTop: 4 },
-  leagues: { flexDirection: 'row', gap: 4 },
-  leagueBadge: { fontSize: 20 },
-  progressTrack: { height: 6, borderRadius: 3 },
-  progressFill: { height: 6, borderRadius: 3 },
-  tabRow: { flexDirection: 'row', borderRadius: 14, borderWidth: 1, padding: 4, marginBottom: 16 },
-  tabItem: { flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: 'center' },
-  tabText: { fontFamily: 'DMSans_700Bold', fontSize: 13 },
-  empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
-  emptyText: { fontFamily: 'DMSans_400Regular', fontSize: 15 },
-  recordsCard: { marginTop: 12 },
-  recordsTitle: { fontFamily: 'Syne_700Bold', fontSize: 16, marginBottom: 14 },
-  recordRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  recordIcon: { fontSize: 16 },
-  recordLabel: { fontFamily: 'DMSans_400Regular', fontSize: 13 },
-  recordVal: { fontFamily: 'DMSans_700Bold', fontSize: 13, flex: 1 },
+  list: { paddingHorizontal: spacing.lg },
+  title: { marginBottom: spacing.lg },
+  leagueCard: { marginBottom: spacing.lg },
+  leagueTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
+  leagueIcons: { flexDirection: 'row', gap: 4 },
+  leagueIcon: { fontSize: 20 },
+  progressTrack: { height: 4, borderRadius: 2 },
+  progressFill: { height: 4, borderRadius: 2 },
+  tabRow: { flexDirection: 'row', marginBottom: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.divider },
+  tabItem: { flex: 1, alignItems: 'center', paddingVertical: spacing.md, position: 'relative' },
+  tabText: { fontFamily: 'SpaceGrotesk-Medium', fontSize: 13 },
+  tabUnderline: { position: 'absolute', bottom: 0, left: '20%', right: '20%', height: 2, borderRadius: 1 },
+  rankRow: { marginBottom: 4, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  medal: { fontSize: 20, width: 32, textAlign: 'center' },
+  rankInfo: { flex: 1 },
+  rankRight: { alignItems: 'flex-end' },
+  recordCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: 4 },
+  recordIcon: { fontSize: 18 },
 });

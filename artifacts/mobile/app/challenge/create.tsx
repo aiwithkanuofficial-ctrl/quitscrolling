@@ -9,19 +9,50 @@ import { AppIconRow } from '@/components/challenges/AppIconRow';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { InviteCard } from '@/components/ui/InviteCard';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Body, Caption, Heading, Label } from '@/components/ui/Typography';
 import { SOCIAL_APPS } from '@/constants/apps';
-import { useColors } from '@/hooks/useColors';
+import { colors, spacing, radius } from '@/constants/theme';
 import { useChallengeStore } from '@/stores/challengeStore';
 import { useWalletStore } from '@/stores/walletStore';
 
-const DURATIONS = [1, 3, 7, 14, 30];
-const FEES = [0, 200, 500, 1000, 2500, 5000];
-const TYPES = ['public', 'private', 'solo'] as const;
+const DURATIONS = [
+  { label: '1 day', val: 1 },
+  { label: '3 days', val: 3 },
+  { label: '7 days', val: 7 },
+  { label: '14 days', val: 14 },
+  { label: '30 days', val: 30 },
+];
+const FEES = [
+  { label: 'Free', val: 0 },
+  { label: '$2', val: 200 },
+  { label: '$5', val: 500 },
+  { label: '$10', val: 1000 },
+  { label: '$25', val: 2500 },
+  { label: '$50', val: 5000 },
+];
+
+function Pill({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[
+        styles.pill,
+        {
+          backgroundColor: active ? colors.limeTint : colors.card,
+          borderColor: active ? colors.limeBorder : colors.cardBorder,
+        },
+      ]}
+    >
+      <Text style={[styles.pillText, { color: active ? colors.lime : colors.textMuted }]}>{label}</Text>
+    </Pressable>
+  );
+}
 
 export default function CreateChallenge() {
-  const colors = useColors();
-  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { addChallenge } = useChallengeStore();
   const { deductStake } = useWalletStore();
 
@@ -29,20 +60,22 @@ export default function CreateChallenge() {
   const [duration, setDuration] = useState(7);
   const [fee, setFee] = useState(1000);
   const [selectedApps, setSelectedApps] = useState<string[]>([]);
-  const [type, setType] = useState<'public' | 'private' | 'solo'>('public');
+  const [type, setType] = useState<'public' | 'private'>('public');
   const [loading, setLoading] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
 
   const toggleApp = (id: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelectedApps((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+    setSelectedApps((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id]);
   };
 
   const handleCreate = async () => {
-    if (!title.trim()) { Alert.alert('Error', 'Add a title'); return; }
-    if (selectedApps.length === 0) { Alert.alert('Error', 'Select at least one app'); return; }
+    if (!title.trim()) { Alert.alert('Add a challenge name'); return; }
+    if (selectedApps.length === 0) { Alert.alert('Select at least one app'); return; }
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 800));
+    await new Promise((r) => setTimeout(r, 700));
     const now = Date.now();
+    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
     const newChallenge = {
       id: now.toString(),
       title: title.trim(),
@@ -59,111 +92,104 @@ export default function CreateChallenge() {
       isJoined: true,
       startDate: new Date(now + 86400000).toISOString(),
       endDate: new Date(now + (duration + 1) * 86400000).toISOString(),
-      inviteCode: type === 'private' ? Math.random().toString(36).slice(2, 8).toUpperCase() : undefined,
+      inviteCode: code,
     };
     addChallenge(newChallenge);
     if (fee > 0) deductStake(fee, title);
+    setCreated(code);
     setLoading(false);
-    Alert.alert('Challenge Created!', type === 'private' ? `Invite code: ${newChallenge.inviteCode}` : 'Your challenge is live.', [
-      { text: 'View It', onPress: () => { router.back(); router.push(`/challenge/${newChallenge.id}` as any); } },
-    ]);
   };
 
   const topPad = insets.top + (Platform.OS === 'web' ? 67 : 0);
-  const bottomPad = insets.bottom + (Platform.OS === 'web' ? 34 : 20);
 
   return (
-    <ScrollView style={[styles.root, { backgroundColor: colors.background }]} contentContainerStyle={[styles.content, { paddingTop: topPad + 16, paddingBottom: bottomPad + 20 }]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={[styles.root, { backgroundColor: colors.bg }]} contentContainerStyle={[styles.content, { paddingTop: topPad + 16, paddingBottom: 60 }]} keyboardShouldPersistTaps="handled">
       <Pressable onPress={() => router.back()} style={styles.back}>
-        <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+        <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
       </Pressable>
-      <Text style={[styles.title, { color: colors.foreground }]}>Create Challenge</Text>
+      <Heading style={styles.title}>Create challenge</Heading>
+      <Body style={styles.sub}>Friends & family can join with your invite link</Body>
 
-      <Input label="Challenge Title" placeholder="7-Day Instagram Detox" value={title} onChangeText={setTitle} containerStyle={styles.section} />
+      {created ? (
+        <View style={styles.successBlock}>
+          <Heading style={{ color: colors.lime, marginBottom: spacing.md }}>Challenge created! 🎉</Heading>
+          <Body style={{ marginBottom: spacing.lg }}>Share this link so friends can join:</Body>
+          <InviteCard code={created} challengeTitle={title} />
+          <Button title="View challenge →" onPress={() => router.back()} style={{ marginTop: spacing.xl, width: '100%' }} />
+        </View>
+      ) : (
+        <>
+          <Label style={styles.sh}>Challenge name</Label>
+          <Input placeholder='e.g. "No Instagram November"' value={title} onChangeText={setTitle} />
 
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Duration</Text>
-      <View style={styles.pillRow}>
-        {DURATIONS.map((d) => (
-          <Pressable key={d} onPress={() => setDuration(d)} style={[styles.pill, { backgroundColor: duration === d ? colors.primary : colors.card, borderColor: duration === d ? colors.primary : colors.border }]}>
-            <Text style={[styles.pillText, { color: duration === d ? colors.primaryForeground : colors.mutedForeground }]}>{d}d</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Entry Fee</Text>
-      <View style={styles.pillRow}>
-        {FEES.map((f) => (
-          <Pressable key={f} onPress={() => setFee(f)} style={[styles.pill, { backgroundColor: fee === f ? colors.primary : colors.card, borderColor: fee === f ? colors.primary : colors.border }]}>
-            <Text style={[styles.pillText, { color: fee === f ? colors.primaryForeground : colors.mutedForeground }]}>{f === 0 ? 'Free' : `$${f / 100}`}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Apps to Avoid</Text>
-      <View style={styles.appsGrid}>
-        {SOCIAL_APPS.map((app) => {
-          const selected = selectedApps.includes(app.id);
-          return (
-            <Pressable key={app.id} onPress={() => toggleApp(app.id)} style={[styles.appTile, { backgroundColor: selected ? `${colors.primary}18` : colors.card, borderColor: selected ? colors.primary : colors.border }]}>
-              <View style={[styles.appIcon, { backgroundColor: `${app.color}22` }]}>
-                <Ionicons name={app.icon as any} size={20} color={app.color} />
-              </View>
-              <Text style={[styles.appName, { color: colors.foreground }]}>{app.name.split(' ')[0]}</Text>
-              {selected && (
-                <View style={[styles.check, { backgroundColor: colors.primary }]}>
-                  <Ionicons name="checkmark" size={10} color={colors.primaryForeground} />
-                </View>
-              )}
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Type</Text>
-      <View style={styles.pillRow}>
-        {TYPES.map((t) => (
-          <Pressable key={t} onPress={() => setType(t)} style={[styles.pill, { backgroundColor: type === t ? colors.primary : colors.card, borderColor: type === t ? colors.primary : colors.border, flex: 1 }]}>
-            <Text style={[styles.pillText, { color: type === t ? colors.primaryForeground : colors.mutedForeground }]}>{t.charAt(0).toUpperCase() + t.slice(1)}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {selectedApps.length > 0 && (
-        <Card style={styles.preview} padding={16}>
-          <Text style={[styles.previewTitle, { color: colors.foreground }]}>Preview</Text>
-          <Text style={[styles.previewName, { color: colors.foreground }]}>{title || 'Untitled Challenge'}</Text>
-          <AppIconRow appIds={selectedApps} style={styles.mt8} />
-          <View style={styles.previewMeta}>
-            <Text style={[styles.previewMetaText, { color: colors.mutedForeground }]}>{duration} days · {fee === 0 ? 'Free' : `$${(fee / 100).toFixed(0)} entry`} · {type}</Text>
+          <Label style={styles.sh}>Duration</Label>
+          <View style={styles.pills}>
+            {DURATIONS.map((d) => <Pill key={d.val} label={d.label} active={duration === d.val} onPress={() => setDuration(d.val)} />)}
           </View>
-        </Card>
-      )}
 
-      <Button title="Create & Publish" onPress={handleCreate} loading={loading} size="lg" style={styles.cta} />
+          <Label style={styles.sh}>Entry fee</Label>
+          <View style={styles.pills}>
+            {FEES.map((f) => <Pill key={f.val} label={f.label} active={fee === f.val} onPress={() => setFee(f.val)} />)}
+          </View>
+          {fee === 0 && <Caption style={styles.feeNote}>Free challenges have no prize pool</Caption>}
+
+          <Label style={styles.sh}>Apps to avoid</Label>
+          <View style={styles.appsGrid}>
+            {SOCIAL_APPS.slice(0, 8).map((app) => {
+              const sel = selectedApps.includes(app.id);
+              return (
+                <Pressable key={app.id} onPress={() => toggleApp(app.id)} style={[styles.appTile, { backgroundColor: sel ? colors.limeTint : colors.card, borderColor: sel ? colors.limeBorder : colors.cardBorder }]}>
+                  <View style={[styles.appIcon, { backgroundColor: `${app.color}18` }]}>
+                    <Ionicons name={app.icon as any} size={22} color={app.color} />
+                  </View>
+                  <Caption style={{ color: sel ? colors.textPrimary : colors.textMuted }}>{app.name.split(' ')[0]}</Caption>
+                  {sel && <View style={styles.check}><Ionicons name="checkmark" size={9} color="#080810" /></View>}
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Label style={styles.sh}>Challenge type</Label>
+          <View style={styles.typeGrid}>
+            {(['public', 'private'] as const).map((t) => (
+              <Card key={t} onPress={() => setType(t)} style={styles.typeCard} active={type === t} padding={spacing.lg}>
+                <Ionicons name={t === 'public' ? 'globe-outline' : 'lock-closed-outline'} size={22} color={colors.lime} style={{ marginBottom: spacing.sm }} />
+                <Heading>{t.charAt(0).toUpperCase() + t.slice(1)}</Heading>
+                <Body style={{ marginTop: 4 }}>{t === 'public' ? 'Anyone can join' : 'Invite only'}</Body>
+              </Card>
+            ))}
+          </View>
+
+          {type === 'private' && (
+            <>
+              <Label style={styles.sh}>Invite friends & family</Label>
+              <Body style={{ marginBottom: spacing.md }}>After creating, share your invite link with people you want to challenge</Body>
+            </>
+          )}
+
+          <Button title="Create challenge →" onPress={handleCreate} loading={loading} size="lg" style={{ width: '100%', marginTop: spacing.lg }} />
+        </>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingHorizontal: 20 },
-  back: { marginBottom: 20 },
-  title: { fontFamily: 'Syne_700Bold', fontSize: 28, marginBottom: 24 },
-  section: { marginBottom: 24 },
-  sectionTitle: { fontFamily: 'Syne_700Bold', fontSize: 16, marginBottom: 12 },
-  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 },
-  pill: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1 },
-  pillText: { fontFamily: 'DMSans_700Bold', fontSize: 13 },
-  appsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 24 },
-  appTile: { width: '18%', borderRadius: 14, borderWidth: 1.5, padding: 10, alignItems: 'center', gap: 6, position: 'relative' },
-  appIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  appName: { fontFamily: 'DMSans_400Regular', fontSize: 10, textAlign: 'center' },
-  check: { position: 'absolute', top: 4, right: 4, width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  preview: { marginBottom: 20 },
-  previewTitle: { fontFamily: 'DMSans_500Medium', fontSize: 12, marginBottom: 8 },
-  previewName: { fontFamily: 'Syne_700Bold', fontSize: 18, marginBottom: 8 },
-  mt8: { marginBottom: 8 },
-  previewMeta: {},
-  previewMetaText: { fontFamily: 'DMSans_400Regular', fontSize: 13 },
-  cta: { width: '100%' },
+  content: { paddingHorizontal: spacing.lg },
+  back: { marginBottom: spacing.xl },
+  title: { fontSize: 22, marginBottom: 6 },
+  sub: { marginBottom: spacing.xl },
+  successBlock: {},
+  sh: { marginTop: spacing.xl, marginBottom: spacing.md },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  pill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1 },
+  pillText: { fontFamily: 'SpaceGrotesk-Medium', fontSize: 12 },
+  feeNote: { marginTop: spacing.sm },
+  appsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  appTile: { width: '22%', borderRadius: radius.card, borderWidth: 1.5, padding: 10, alignItems: 'center', gap: 6, position: 'relative' },
+  appIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  check: { position: 'absolute', top: 6, right: 6, width: 16, height: 16, borderRadius: 8, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
+  typeGrid: { flexDirection: 'row', gap: spacing.md },
+  typeCard: { flex: 1 },
 });

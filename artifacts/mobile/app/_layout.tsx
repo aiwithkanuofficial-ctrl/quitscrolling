@@ -1,15 +1,15 @@
 import {
-  DMSans_400Regular,
-  DMSans_500Medium,
-  DMSans_700Bold,
-  useFonts as useDMSansFonts,
-} from '@expo-google-fonts/dm-sans';
+  SpaceGrotesk_400Regular,
+  SpaceGrotesk_500Medium,
+  SpaceGrotesk_600SemiBold,
+  SpaceGrotesk_700Bold,
+} from '@expo-google-fonts/space-grotesk';
 import {
-  Syne_700Bold,
-  Syne_800ExtraBold,
-  useFonts as useSyneFonts,
-} from '@expo-google-fonts/syne';
+  SpaceMono_400Regular,
+  SpaceMono_700Bold,
+} from '@expo-google-fonts/space-mono';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect } from 'react';
@@ -38,19 +38,14 @@ function RootLayoutNav() {
 }
 
 export default function RootLayout() {
-  const [dmSansLoaded, dmSansError] = useDMSansFonts({
-    DMSans_400Regular,
-    DMSans_500Medium,
-    DMSans_700Bold,
+  const [fontsLoaded, fontError] = useFonts({
+    'SpaceGrotesk-Regular': SpaceGrotesk_400Regular,
+    'SpaceGrotesk-Medium': SpaceGrotesk_500Medium,
+    'SpaceGrotesk-SemiBold': SpaceGrotesk_600SemiBold,
+    'SpaceGrotesk-Bold': SpaceGrotesk_700Bold,
+    'SpaceMono-Regular': SpaceMono_400Regular,
+    'SpaceMono-Bold': SpaceMono_700Bold,
   });
-
-  const [syneLoaded, syneError] = useSyneFonts({
-    Syne_700Bold,
-    Syne_800ExtraBold,
-  });
-
-  const fontsLoaded = dmSansLoaded && syneLoaded;
-  const fontError = dmSansError || syneError;
 
   useEffect(() => {
     if (fontsLoaded || fontError) {

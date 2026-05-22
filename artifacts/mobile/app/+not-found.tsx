@@ -1,23 +1,16 @@
-import { Link, Stack } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { Link, Stack } from 'expo-router';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { useColors } from "@/hooks/useColors";
+import { colors } from '@/constants/theme';
 
 export default function NotFoundScreen() {
-  const colors = useColors();
-
   return (
     <>
-      <Stack.Screen options={{ title: "Oops!" }} />
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          This screen doesn&apos;t exist.
-        </Text>
-
+      <Stack.Screen options={{ title: 'Oops!' }} />
+      <View style={[styles.container, { backgroundColor: colors.bg }]}>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>This screen doesn&apos;t exist.</Text>
         <Link href="/" style={styles.link}>
-          <Text style={[styles.linkText, { color: colors.primary }]}>
-            Go to home screen!
-          </Text>
+          <Text style={[styles.linkText, { color: colors.lime }]}>Go to home screen!</Text>
         </Link>
       </View>
     </>
@@ -25,21 +18,8 @@ export default function NotFoundScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "bold",
-  },
-  link: {
-    marginTop: 15,
-    paddingVertical: 15,
-  },
-  linkText: {
-    fontSize: 14,
-  },
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
+  title: { fontFamily: 'SpaceGrotesk-Bold', fontSize: 18 },
+  link: { marginTop: 15, paddingVertical: 15 },
+  linkText: { fontFamily: 'SpaceGrotesk-Regular', fontSize: 13 },
 });

@@ -1,48 +1,42 @@
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
 
-import { useColors } from '@/hooks/useColors';
+import { colors, radius } from '@/constants/theme';
 
 interface BadgeProps {
   label: string;
-  variant?: 'primary' | 'success' | 'danger' | 'muted' | 'outline';
-  size?: 'sm' | 'md';
+  variant?: 'lime' | 'ghost' | 'danger' | 'warning';
   style?: ViewStyle;
 }
 
-export function Badge({ label, variant = 'muted', size = 'md', style }: BadgeProps) {
-  const colors = useColors();
+const VARIANTS = {
+  lime:    { bg: colors.limeTint, border: colors.limeBorder, text: colors.lime },
+  ghost:   { bg: colors.card, border: colors.cardBorder, text: colors.textMuted },
+  danger:  { bg: colors.dangerTint, border: colors.dangerBorder, text: colors.danger },
+  warning: { bg: 'rgba(255,181,71,0.08)', border: 'rgba(255,181,71,0.25)', text: colors.warning },
+};
 
-  const bgColor =
-    variant === 'primary' ? `${colors.primary}22` :
-    variant === 'success' ? `${colors.success}22` :
-    variant === 'danger' ? `${colors.destructive}22` :
-    variant === 'outline' ? 'transparent' :
-    `${colors.mutedForeground}22`;
-
-  const textColor =
-    variant === 'primary' ? colors.primary :
-    variant === 'success' ? colors.success :
-    variant === 'danger' ? colors.destructive :
-    colors.mutedForeground;
-
-  const borderColor =
-    variant === 'outline' ? colors.border : bgColor;
-
+export function Badge({ label, variant = 'ghost', style }: BadgeProps) {
+  const v = VARIANTS[variant];
   return (
-    <View style={[styles.badge, { backgroundColor: bgColor, borderColor, borderWidth: 1, paddingHorizontal: size === 'sm' ? 8 : 12, paddingVertical: size === 'sm' ? 3 : 5 }, style]}>
-      <Text style={[styles.label, { color: textColor, fontSize: size === 'sm' ? 10 : 12 }]}>{label}</Text>
+    <View style={[styles.badge, { backgroundColor: v.bg, borderColor: v.border }, style]}>
+      <Text style={[styles.text, { color: v.text }]}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   badge: {
-    borderRadius: 100,
+    borderRadius: radius.badge,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     alignSelf: 'flex-start',
   },
-  label: {
-    fontFamily: 'DMSans_700Bold',
-    letterSpacing: 0.3,
+  text: {
+    fontFamily: 'SpaceGrotesk-Medium',
+    fontSize: 9,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
   },
 });
