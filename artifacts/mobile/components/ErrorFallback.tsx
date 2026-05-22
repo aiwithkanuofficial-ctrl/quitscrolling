@@ -1,18 +1,10 @@
-import { Feather } from "@expo/vector-icons";
-import { reloadAppAsync } from "expo";
-import React, { useState } from "react";
-import {
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Feather } from '@expo/vector-icons';
+import { reloadAppAsync } from 'expo';
+import React, { useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useColors } from "@/hooks/useColors";
+import { colors, radius, spacing } from '@/constants/theme';
 
 export type ErrorFallbackProps = {
   error: Error;
@@ -20,153 +12,61 @@ export type ErrorFallbackProps = {
 };
 
 export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
-
-  const [isModalVisible, setIsModalVisible] = useState(false);
+  const [modalVisible, setModalVisible] = useState(false);
 
   const handleRestart = async () => {
     try {
       await reloadAppAsync();
-    } catch (restartError) {
-      console.error("Failed to restart app:", restartError);
+    } catch {
       resetError();
     }
   };
 
-  const formatErrorDetails = (): string => {
-    let details = `Error: ${error.message}\n\n`;
-    if (error.stack) {
-      details += `Stack Trace:\n${error.stack}`;
-    }
-    return details;
-  };
-
-  const monoFont = Platform.select({
-    ios: "Menlo",
-    android: "monospace",
-    default: "monospace",
-  });
-
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {__DEV__ ? (
+    <View style={[styles.container, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg }]}>
+      {__DEV__ && (
         <Pressable
-          onPress={() => setIsModalVisible(true)}
-          accessibilityLabel="View error details"
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.topButton,
-            {
-              top: insets.top + 16,
-              backgroundColor: colors.card,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
+          onPress={() => setModalVisible(true)}
+          style={[styles.topButton, { top: insets.top + spacing.lg }]}
         >
-          <Feather name="alert-circle" size={20} color={colors.foreground} />
+          <Feather name="alert-circle" size={20} color={colors.lime} />
         </Pressable>
-      ) : null}
+      )}
 
       <View style={styles.content}>
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          Something went wrong
-        </Text>
-
-        <Text style={[styles.message, { color: colors.mutedForeground }]}>
-          Please reload the app to continue.
-        </Text>
-
-        <Pressable
-          onPress={handleRestart}
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.9 : 1,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.buttonText,
-              { color: colors.primaryForeground },
-            ]}
-          >
-            Try Again
-          </Text>
+        <View style={styles.iconCircle}>
+          <Feather name="alert-triangle" size={32} color={colors.lime} />
+        </View>
+        <Text style={styles.title}>Something went wrong</Text>
+        <Text style={styles.message}>Please reload the app to continue.</Text>
+        <Pressable onPress={handleRestart} style={styles.button}>
+          <Text style={styles.buttonText}>Try again</Text>
         </Pressable>
       </View>
 
-      {__DEV__ ? (
-        <Modal
-          visible={isModalVisible}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setIsModalVisible(false)}
-        >
+      {__DEV__ && (
+        <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={() => setModalVisible(false)}>
           <View style={styles.modalOverlay}>
-            <View
-              style={[
-                styles.modalContainer,
-                { backgroundColor: colors.background },
-              ]}
-            >
-              <View
-                style={[
-                  styles.modalHeader,
-                  { borderBottomColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-                  Error Details
-                </Text>
-                <Pressable
-                  onPress={() => setIsModalVisible(false)}
-                  accessibilityLabel="Close error details"
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.closeButton,
-                    { opacity: pressed ? 0.6 : 1 },
-                  ]}
-                >
-                  <Feather name="x" size={24} color={colors.foreground} />
+            <View style={[styles.modalContainer, { paddingBottom: insets.bottom }]}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Error Details</Text>
+                <Pressable onPress={() => setModalVisible(false)} style={styles.closeBtn}>
+                  <Feather name="x" size={22} color={colors.textPrimary} />
                 </Pressable>
               </View>
-
-              <ScrollView
-                style={styles.modalScrollView}
-                contentContainerStyle={[
-                  styles.modalScrollContent,
-                  { paddingBottom: insets.bottom + 16 },
-                ]}
-                showsVerticalScrollIndicator
-              >
-                <View
-                  style={[
-                    styles.errorContainer,
-                    { backgroundColor: colors.card },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.errorText,
-                      {
-                        color: colors.foreground,
-                        fontFamily: monoFont,
-                      },
-                    ]}
-                    selectable
-                  >
-                    {formatErrorDetails()}
+              <ScrollView contentContainerStyle={styles.modalScroll}>
+                <View style={styles.codeBlock}>
+                  <Text style={styles.codeText} selectable>
+                    {error.message}
+                    {error.stack ? `\n\n${error.stack}` : ''}
                   </Text>
                 </View>
               </ScrollView>
             </View>
           </View>
         </Modal>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -174,105 +74,99 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    width: "100%",
-    height: "100%",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
-  content: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    width: "100%",
-    maxWidth: 600,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-    textAlign: "center",
-    lineHeight: 40,
-  },
-  message: {
-    fontSize: 16,
-    textAlign: "center",
-    lineHeight: 24,
+    backgroundColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xl,
   },
   topButton: {
-    position: "absolute",
-    right: 16,
+    position: 'absolute',
+    right: spacing.lg,
     width: 44,
     height: 44,
-    borderRadius: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    borderRadius: radius.cardSm,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
     zIndex: 10,
   },
+  content: { alignItems: 'center', gap: spacing.lg, maxWidth: 320 },
+  iconCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: colors.limeTint,
+    borderWidth: 1.5,
+    borderColor: colors.limeBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: {
+    fontFamily: 'SpaceGrotesk-Bold',
+    fontSize: 20,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  message: {
+    fontFamily: 'SpaceGrotesk-Regular',
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
   button: {
-    paddingVertical: 16,
-    borderRadius: 8,
-    paddingHorizontal: 24,
-    minWidth: 200,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    backgroundColor: colors.lime,
+    borderRadius: radius.btn,
+    paddingVertical: 14,
+    paddingHorizontal: 32,
+    minWidth: 160,
   },
   buttonText: {
-    fontWeight: "600",
-    textAlign: "center",
-    fontSize: 16,
+    fontFamily: 'SpaceGrotesk-Bold',
+    fontSize: 14,
+    color: '#080810',
+    textAlign: 'center',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "flex-end",
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'flex-end',
   },
   modalContainer: {
-    width: "100%",
-    height: "90%",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    borderTopWidth: 1,
+    borderColor: colors.cardBorder,
+    maxHeight: '80%',
   },
   modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: spacing.lg,
     borderBottomWidth: 1,
+    borderBottomColor: colors.divider,
   },
   modalTitle: {
-    fontSize: 20,
-    fontWeight: "600",
+    fontFamily: 'SpaceGrotesk-SemiBold',
+    fontSize: 15,
+    color: colors.textPrimary,
   },
-  closeButton: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
+  closeBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  modalScroll: { padding: spacing.lg },
+  codeBlock: {
+    backgroundColor: colors.card,
+    borderRadius: radius.cardSm,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    padding: spacing.md,
   },
-  modalScrollView: {
-    flex: 1,
-  },
-  modalScrollContent: {
-    padding: 16,
-  },
-  errorContainer: {
-    width: "100%",
-    borderRadius: 8,
-    overflow: "hidden",
-    padding: 16,
-  },
-  errorText: {
-    fontSize: 12,
+  codeText: {
+    fontFamily: 'SpaceMono-Regular',
+    fontSize: 11,
+    color: colors.textSecondary,
     lineHeight: 18,
-    width: "100%",
   },
 });

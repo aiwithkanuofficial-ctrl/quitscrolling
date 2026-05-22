@@ -1,70 +1,75 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { useColors } from '@/hooks/useColors';
-import { Challenge } from '@/stores/challengeStore';
-import { Card } from '@/components/ui/Card';
+import { AppIconRow } from '@/components/challenges/AppIconRow';
+import { AvatarStack } from '@/components/ui/AvatarStack';
 import { Badge } from '@/components/ui/Badge';
-import { AppIconRow } from './AppIconRow';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Caption, Heading, Label, MonoLg } from '@/components/ui/Typography';
+import { colors, spacing } from '@/constants/theme';
+import { Challenge } from '@/stores/challengeStore';
+
+const MOCK_NAMES = ['Sarah M', 'Mike Q', 'Jess Z', 'Alex J', 'David C'];
 
 interface ChallengeCardProps {
   challenge: Challenge;
   compact?: boolean;
 }
 
-function formatCents(cents: number) {
-  return `$${(cents / 100).toFixed(0)}`;
-}
-
-export function ChallengeCard({ challenge, compact }: ChallengeCardProps) {
-  const colors = useColors();
+export function ChallengeCard({ challenge: c, compact }: ChallengeCardProps) {
   const router = useRouter();
-
-  const statusVariant =
-    challenge.status === 'active' ? 'success' :
-    challenge.status === 'upcoming' ? 'primary' : 'muted';
+  const statusVariant = c.status === 'active' ? 'lime' : c.status === 'upcoming' ? 'warning' : 'ghost';
 
   return (
     <Card
-      onPress={() => router.push(`/challenge/${challenge.id}` as any)}
+      onPress={() => router.push(`/challenge/${c.id}` as any)}
       style={compact ? styles.compact : styles.full}
-      padding={16}
+      active={c.isJoined}
     >
-      <View style={styles.topRow}>
-        <View style={styles.poolBlock}>
-          <Text style={[styles.poolLabel, { color: colors.mutedForeground }]}>PRIZE POOL</Text>
-          <Text style={[styles.poolAmount, { color: colors.primary }]}>{formatCents(challenge.prizePoolCents)}</Text>
-        </View>
-        <View style={styles.badges}>
-          <Badge label={challenge.status.toUpperCase()} variant={statusVariant} size="sm" />
-          {challenge.isJoined && <Badge label="JOINED" variant="primary" size="sm" style={styles.ml4} />}
-        </View>
+      <View style={styles.top}>
+        <AppIconRow appIds={c.targetApps} size={20} style={{ flex: 1 }} />
+        <Badge label={c.isJoined ? 'Joined' : c.status} variant={c.isJoined ? 'lime' : statusVariant} />
       </View>
 
-      <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1}>{challenge.title}</Text>
+      <Heading style={styles.title} numberOfLines={1}>{c.title}</Heading>
 
-      <AppIconRow appIds={challenge.targetApps} size={18} style={styles.appRow} />
+      <View style={styles.prizeRow}>
+        <MonoLg style={{ color: colors.lime }}>${(c.prizePoolCents / 100).toFixed(0)}</MonoLg>
+        <Label style={styles.prizeLabel}>prize pool</Label>
+      </View>
 
-      <View style={styles.bottomRow}>
-        <View style={styles.stat}>
-          <Ionicons name="calendar-outline" size={13} color={colors.mutedForeground} />
-          <Text style={[styles.statText, { color: colors.mutedForeground }]}>{challenge.durationDays}d</Text>
+      <View style={styles.metaRow}>
+        <View style={styles.metaItem}>
+          <Ionicons name="calendar-outline" size={12} color={colors.textMuted} />
+          <Caption>{c.durationDays}d</Caption>
         </View>
-        <View style={styles.stat}>
-          <Ionicons name="cash-outline" size={13} color={colors.mutedForeground} />
-          <Text style={[styles.statText, { color: colors.mutedForeground }]}>{formatCents(challenge.entryFeeCents)}</Text>
+        <View style={styles.metaItem}>
+          <Ionicons name="cash-outline" size={12} color={colors.textMuted} />
+          <Caption>${(c.entryFeeCents / 100).toFixed(0)}</Caption>
         </View>
-        <View style={styles.stat}>
-          <Ionicons name="people-outline" size={13} color={colors.mutedForeground} />
-          <Text style={[styles.statText, { color: colors.mutedForeground }]}>{challenge.participants}</Text>
-        </View>
-        {challenge.daysLeft > 0 && (
-          <View style={styles.stat}>
-            <Ionicons name="time-outline" size={13} color={colors.mutedForeground} />
-            <Text style={[styles.statText, { color: colors.mutedForeground }]}>{challenge.daysLeft}d left</Text>
+        {c.daysLeft > 0 && (
+          <View style={styles.metaItem}>
+            <Ionicons name="time-outline" size={12} color={colors.textMuted} />
+            <Caption>{c.daysLeft}d left</Caption>
           </View>
+        )}
+      </View>
+
+      <View style={styles.bottom}>
+        <View style={styles.avatarRow}>
+          <AvatarStack names={MOCK_NAMES.slice(0, Math.min(4, c.participants))} size="sm" />
+          <Caption style={{ marginLeft: 6 }}>{c.participants} joined</Caption>
+        </View>
+        {!c.isJoined && (
+          <Button
+            title="Join →"
+            onPress={() => router.push(`/challenge/${c.id}` as any)}
+            variant="secondary"
+            size="sm"
+          />
         )}
       </View>
     </Card>
@@ -72,17 +77,14 @@ export function ChallengeCard({ challenge, compact }: ChallengeCardProps) {
 }
 
 const styles = StyleSheet.create({
-  full: { marginBottom: 12 },
+  full: { marginBottom: 10 },
   compact: { width: 220, marginRight: 12 },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 },
-  badges: { flexDirection: 'row', alignItems: 'center' },
-  ml4: { marginLeft: 4 },
-  poolBlock: {},
-  poolLabel: { fontFamily: 'DMSans_500Medium', fontSize: 10, letterSpacing: 0.8 },
-  poolAmount: { fontFamily: 'Syne_700Bold', fontSize: 24, marginTop: 2 },
-  title: { fontFamily: 'DMSans_700Bold', fontSize: 15, marginBottom: 10 },
-  appRow: { marginBottom: 12 },
-  bottomRow: { flexDirection: 'row', gap: 12 },
-  stat: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statText: { fontFamily: 'DMSans_400Regular', fontSize: 12 },
+  top: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
+  title: { marginBottom: spacing.sm },
+  prizeRow: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: spacing.sm },
+  prizeLabel: { marginLeft: 8, alignSelf: 'flex-end', marginBottom: 3 },
+  metaRow: { flexDirection: 'row', gap: 12, marginBottom: spacing.md },
+  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  bottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  avatarRow: { flexDirection: 'row', alignItems: 'center' },
 });
