@@ -1,0 +1,1130 @@
+Make QuitScroll's backend, database, and mobile app production-grade so it handles
+1,000,000+ concurrent users without crashes, data loss, or slow responses.
+Do NOT redesign any UI. Do NOT change business logic. Only add infrastructure,
+optimize queries, add error handling, and wire up monitoring.
+
+---
+
+## THE 5 LAYERS TO HARDEN
+
+1. Mobile app (React Native) — crash-proof, offline-safe
+2. API / Edge — rate limiting, caching, DDoS protection
+3. Backend logic — idempotency, retries, timeouts
+4. Database — indexes, RLS, connection pooling, partitioning
+5. Observability — errors, performance, alerts
+
+Work through each layer in order.
+
+---
+
+## LAYER 1 — MOBILE APP RELIABILITY
+
+### 1.1 Global Error Boundary
+
+Create `components/ErrorBoundary.tsx`:
+```tsx
+import * as Sentry from '@sentry/react-native';
+import React from 'react';
+import { View, Text, TouchableOpacity } from 'react-native';
+
+class ErrorBoundary extends React.Component {
+  state = { hasError: false, error: null };
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error, info) {
+    Sentry.captureException(error, { extra: info });
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View style={{ flex:1, justifyContent:'center', alignItems:'center', padding:32, backgroundColor:'#080810' }}>
+          <Text style={{ color:'#fff', fontSize:20, fontWeight:'700', marginBottom:8 }}>Something went wrong</Text>
+          <Text style={{ color:'#888', fontSize:14, textAlign:'center', marginBottom:24 }}>
+            We've been notified and are fixing it.
+          </Text>
+          <TouchableOpacity
+            onPress={() => this.setState({ hasError: false, error: null })}
+            style={{ backgroundColor:'#D4FF00', paddingHorizontal:24, paddingVertical:12, borderRadius:10 }}
+          >
+            <Text style={{ color:'#080810', fontWeight:'700', fontSize:14 }}>Try again</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default ErrorBoundary;
+```
+
+Wrap the entire app in `app/_layout.tsx`:
+```tsx
+<ErrorBoundary>
+  <Stack />
+</ErrorBoundary>
+```
+
+---
+
+### 1.2 Sentry Setup
+
+Install:
+```bash
+npx expo install @sentry/react-native
+```
+
+Initialize in `app/_layout.tsx` BEFORE anything else:
+```tsx
+import * as Sentry from '@sentry/react-native';
+
+Sentry.init({
+  dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
+  environment: process.env.NODE_ENV,         // 'development' | 'production'
+  tracesSampleRate: 0.2,                     // 20% of transactions
+  enableAutoSessionTracking: true,
+  attachStacktrace: true,
+  beforeSend(event) {
+    // Strip PII — never send email or payment info to Sentry
+    if (event.user) {
+      delete event.user.email;
+      delete event.user.ip_address;
+    }
+    return event;
+  },
+});
+
+// Wrap the root component:
+export default Sentry.wrap(RootLayout);
+```
+
+---
+
+### 1.3 API Client with Retry + Timeout
+
+Create `lib/apiClient.ts` — all Supabase calls go through this:
+```typescript
+import { supabase } from './supabase';
+import * as Sentry from '@sentry/react-native';
+
+interface RequestOptions {
+  maxRetries?: number;        // default 3
+  timeoutMs?: number;         // default 8000
+  retryOnStatus?: number[];   // default [429, 503, 504]
+}
+
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  opts: RequestOptions = {}
+): Promise<T> {
+  const {
+    maxRetries = 3,
+    timeoutMs = 8000,
+    retryOnStatus = [429, 503, 504],
+  } = opts;
+
+  let lastError: Error;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    // Exponential backoff: 0ms, 500ms, 1000ms, 2000ms
+    if (attempt > 0) {
+      const delay = Math.min(500 * Math.pow(2, attempt - 1), 4000);
+      await new Promise(r => setTimeout(r, delay));
+    }
+
+    try {
+      // Race against timeout
+      const result = await Promise.race([
+        fn(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Request timed out after ${timeoutMs}ms`)), timeoutMs)
+        ),
+      ]);
+      return result;
+    } catch (err: any) {
+      lastError = err;
+
+      const status = err?.status || err?.code;
+      const shouldRetry = retryOnStatus.includes(status) || err.message?.includes('timed out');
+
+      if (!shouldRetry || attempt === maxRetries) {
+        Sentry.captureException(err, { extra: { attempt, maxRetries } });
+        throw err;
+      }
+    }
+  }
+
+  throw lastError!;
+}
+
+// Exported wrappers for common operations:
+export const api = {
+  getChallenges: (filters = {}) =>
+    withRetry(() => supabase.from('challenges').select('*').match(filters)),
+
+  joinChallenge: (challengeId: string, userId: string) =>
+    withRetry(() => supabase.from('challenge_participants').insert({ challenge_id: challengeId, user_id: userId }), { maxRetries: 1 }),
+
+  submitCheckin: (participantId: string, screenshotUrl: string) =>
+    withRetry(() => supabase.from('daily_checkins').insert({ participant_id: participantId, screenshot_url: screenshotUrl }), { maxRetries: 2 }),
+
+  getWallet: (userId: string) =>
+    withRetry(() => supabase.from('wallets').select('*').eq('user_id', userId).single()),
+};
+```
+
+---
+
+### 1.4 Offline Support + Optimistic Updates
+
+Install:
+```bash
+npx expo install @react-native-async-storage/async-storage @tanstack/react-query
+```
+
+Set up React Query in `app/_layout.tsx`:
+```tsx
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 1000 * 60 * 2,    // data fresh for 2 mins
+      gcTime: 1000 * 60 * 10,      // keep in cache 10 mins
+      retry: 3,
+      retryDelay: attempt => Math.min(500 * 2 ** attempt, 4000),
+      networkMode: 'offlineFirst',  // serve cache when offline
+    },
+    mutations: {
+      retry: 2,
+      networkMode: 'offlineFirst',
+    },
+  },
+});
+```
+
+Optimistic check-in mutation in `hooks/useCheckin.ts`:
+```typescript
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '../lib/apiClient';
+
+export function useCheckin(challengeId: string) {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ participantId, screenshotUrl }) =>
+      api.submitCheckin(participantId, screenshotUrl),
+
+    // Optimistically update UI before server confirms
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ['challenge', challengeId] });
+      const prev = qc.getQueryData(['challenge', challengeId]);
+
+      qc.setQueryData(['challenge', challengeId], (old: any) => ({
+        ...old,
+        myCheckin: { date: new Date().toISOString(), status: 'pending' },
+      }));
+
+      return { prev };
+    },
+
+    // Roll back on failure
+    onError: (err, vars, ctx) => {
+      qc.setQueryData(['challenge', challengeId], ctx?.prev);
+    },
+
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['challenge', challengeId] });
+    },
+  });
+}
+```
+
+Create `lib/offlineQueue.ts` — queues mutations when offline and replays them on reconnect:
+```typescript
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
+
+const QUEUE_KEY = 'offline_mutation_queue';
+
+interface QueuedMutation {
+  id: string;
+  type: 'checkin' | 'join_challenge' | 'follow';
+  payload: Record<string, any>;
+  timestamp: number;
+}
+
+export async function queueMutation(type: QueuedMutation['type'], payload: Record<string, any>) {
+  const raw = await AsyncStorage.getItem(QUEUE_KEY);
+  const queue: QueuedMutation[] = raw ? JSON.parse(raw) : [];
+
+  queue.push({ id: Math.random().toString(36), type, payload, timestamp: Date.now() });
+  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+}
+
+export async function replayQueue() {
+  const raw = await AsyncStorage.getItem(QUEUE_KEY);
+  if (!raw) return;
+
+  const queue: QueuedMutation[] = JSON.parse(raw);
+  const remaining: QueuedMutation[] = [];
+
+  for (const item of queue) {
+    try {
+      if (item.type === 'checkin') await api.submitCheckin(item.payload.participantId, item.payload.screenshotUrl);
+      if (item.type === 'join_challenge') await api.joinChallenge(item.payload.challengeId, item.payload.userId);
+      // successfully replayed — don't add to remaining
+    } catch {
+      remaining.push(item); // keep for next reconnect
+    }
+  }
+
+  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+}
+
+// Listen for reconnect and replay automatically:
+NetInfo.addEventListener(state => {
+  if (state.isConnected) replayQueue();
+});
+```
+
+---
+
+### 1.5 Memory Leak Prevention
+
+In every screen that uses Supabase Realtime subscriptions:
+```typescript
+useEffect(() => {
+  const channel = supabase
+    .channel(`challenge:${id}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'challenges', filter: `id=eq.${id}` },
+      (payload) => setChallenge(payload.new))
+    .subscribe();
+
+  // ALWAYS clean up — prevents memory leaks and duplicate listeners
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}, [id]);
+```
+
+In every FlatList, always provide:
+```tsx
+<FlatList
+  keyExtractor={(item) => item.id}           // prevents reconciliation bugs
+  getItemLayout={(_, index) => ({            // enables scroll position memory
+    length: ITEM_HEIGHT,
+    offset: ITEM_HEIGHT * index,
+    index,
+  })}
+  removeClippedSubviews={true}               // frees GPU memory for off-screen items
+  maxToRenderPerBatch={10}                   // limits render batch size
+  windowSize={5}                             // renders 2 screens above + below
+  initialNumToRender={8}                     // fast first paint
+/>
+```
+
+---
+
+## LAYER 2 — EDGE: RATE LIMITING + CDN
+
+### 2.1 Supabase Edge Function Rate Limiter
+
+Create `supabase/functions/_shared/rateLimit.ts`:
+```typescript
+import { Redis } from 'https://deno.land/x/upstash_redis/mod.ts';
+
+const redis = new Redis({
+  url: Deno.env.get('UPSTASH_REDIS_URL')!,
+  token: Deno.env.get('UPSTASH_REDIS_TOKEN')!,
+});
+
+export async function rateLimit(userId: string, action: string, limit: number, windowSeconds: number): Promise<boolean> {
+  const key = `rl:${action}:${userId}`;
+  const count = await redis.incr(key);
+
+  if (count === 1) {
+    await redis.expire(key, windowSeconds);
+  }
+
+  return count <= limit;
+}
+
+// Usage in any Edge Function:
+// const allowed = await rateLimit(userId, 'checkin', 5, 60); // 5 per minute
+// if (!allowed) return new Response('Too many requests', { status: 429 });
+```
+
+Rate limits to enforce:
+```
+checkin submit:          5 per minute per user
+challenge join:          10 per hour per user
+screenshot upload:       10 per hour per user
+challenge creation:      5 per day per user
+leaderboard fetch:       30 per minute per user
+wallet withdrawal:       3 per day per user
+search users:            20 per minute per user
+```
+
+---
+
+### 2.2 Cloudflare Setup (manual config — document in README)
+
+Add to `README.md`:
+```
+## Cloudflare Configuration
+
+1. Add domain to Cloudflare (free plan works for MVP)
+2. DNS: point API subdomain to Supabase project URL
+3. Enable these settings:
+   - Caching: Cache Level = Standard
+   - Browser Cache TTL = 4 hours (for static assets)
+   - Always HTTPS = ON
+   - HTTP/3 = ON
+   - Minify: JS + CSS + HTML = ON
+4. Create Page Rules:
+   - api.quitscroll.com/storage/* → Cache Everything, TTL 7 days (avatars, screenshots)
+   - api.quitscroll.com/functions/* → Bypass Cache (Edge Functions must not cache)
+5. Rate Limiting Rule (Cloudflare dashboard):
+   - Match: URI path contains /functions/
+   - Rate: 200 requests per 10 seconds per IP
+   - Action: Block for 60 seconds
+```
+
+---
+
+### 2.3 Response Compression + Pagination
+
+In every Edge Function that returns lists, enforce pagination:
+```typescript
+// supabase/functions/get-challenges/index.ts
+import { serve } from 'https://deno.land/std/http/server.ts';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js';
+
+serve(async (req) => {
+  const url = new URL(req.url);
+  const page = parseInt(url.searchParams.get('page') || '1');
+  const limit = Math.min(parseInt(url.searchParams.get('limit') || '20'), 50); // max 50
+  const offset = (page - 1) * limit;
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  );
+
+  const { data, error, count } = await supabase
+    .from('challenges')
+    .select('id,title,prize_pool_cents,entry_fee_cents,duration_days,status,participant_count', { count: 'exact' })
+    .eq('status', 'active')
+    .order('prize_pool_cents', { ascending: false })
+    .range(offset, offset + limit - 1);
+
+  if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+
+  return new Response(
+    JSON.stringify({ data, page, limit, total: count, hasMore: offset + limit < (count || 0) }),
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'public, max-age=30, stale-while-revalidate=60',
+      }
+    }
+  );
+});
+```
+
+---
+
+## LAYER 3 — BACKEND: IDEMPOTENCY + SAFETY
+
+### 3.1 Idempotent Payments (Critical)
+
+NEVER allow double-charging. Add idempotency to all payment Edge Functions:
+
+```typescript
+// supabase/functions/join-challenge/index.ts
+serve(async (req) => {
+  const { challengeId, userId } = await req.json();
+
+  // Idempotency key = userId + challengeId — same key always produces same result
+  const idempotencyKey = `join:${userId}:${challengeId}`;
+
+  // Check if this exact operation already succeeded
+  const { data: existing } = await supabase
+    .from('challenge_participants')
+    .select('id, status')
+    .eq('challenge_id', challengeId)
+    .eq('user_id', userId)
+    .single();
+
+  if (existing) {
+    // Already joined — return success (do NOT charge again)
+    return new Response(JSON.stringify({ success: true, participantId: existing.id, idempotent: true }), { status: 200 });
+  }
+
+  // Use Stripe idempotency key to prevent double charges
+  const paymentIntent = await stripe.paymentIntents.create({
+    amount: challenge.entry_fee_cents,
+    currency: 'usd',
+    customer: user.stripe_customer_id,
+    metadata: { challengeId, userId },
+  }, {
+    idempotencyKey,  // Stripe deduplicates on this key
+  });
+
+  // Use database transaction — participant row + prize pool update atomically
+  const { error } = await supabase.rpc('join_challenge_atomic', {
+    p_challenge_id: challengeId,
+    p_user_id: userId,
+    p_payment_intent_id: paymentIntent.id,
+    p_entry_fee_cents: challenge.entry_fee_cents,
+  });
+
+  if (error) {
+    // Payment succeeded but DB failed — refund immediately
+    await stripe.paymentIntents.cancel(paymentIntent.id);
+    return new Response(JSON.stringify({ error: 'Database error — payment refunded' }), { status: 500 });
+  }
+
+  return new Response(JSON.stringify({ success: true, paymentIntentId: paymentIntent.id }), { status: 200 });
+});
+```
+
+Create the atomic DB function in a migration:
+```sql
+create or replace function join_challenge_atomic(
+  p_challenge_id uuid,
+  p_user_id uuid,
+  p_payment_intent_id text,
+  p_entry_fee_cents integer
+) returns void language plpgsql security definer as $$
+begin
+  -- Insert participant
+  insert into challenge_participants (challenge_id, user_id, status)
+  values (p_challenge_id, p_user_id, 'active');
+
+  -- Increment prize pool atomically (no race condition)
+  update challenges
+  set prize_pool_cents = prize_pool_cents + p_entry_fee_cents
+  where id = p_challenge_id;
+
+  -- Record transaction
+  insert into transactions (user_id, type, amount_cents, challenge_id, stripe_payment_intent_id)
+  values (p_user_id, 'entry_fee', p_entry_fee_cents, p_challenge_id, p_payment_intent_id);
+end;
+$$;
+```
+
+---
+
+### 3.2 Background Job Queue for Payouts
+
+Install BullMQ (run on a Railway or Render worker):
+```bash
+npm install bullmq ioredis
+```
+
+Create `workers/payoutWorker.ts`:
+```typescript
+import { Worker, Queue } from 'bullmq';
+import IORedis from 'ioredis';
+import Stripe from 'stripe';
+import { createClient } from '@supabase/supabase-js';
+
+const redis = new IORedis(process.env.REDIS_URL!);
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+
+export const payoutQueue = new Queue('payouts', { connection: redis });
+
+const worker = new Worker('payouts', async (job) => {
+  const { challengeId } = job.data;
+
+  // 1. Get all qualified participants
+  const { data: winners } = await supabase
+    .from('challenge_participants')
+    .select('user_id, users(stripe_account_id)')
+    .eq('challenge_id', challengeId)
+    .eq('status', 'qualified');
+
+  if (!winners?.length) return;
+
+  // 2. Get challenge prize pool (minus platform 10%)
+  const { data: challenge } = await supabase
+    .from('challenges')
+    .select('prize_pool_cents')
+    .eq('id', challengeId)
+    .single();
+
+  const distributablePool = Math.floor(challenge.prize_pool_cents * 0.90);
+  const perWinner = Math.floor(distributablePool / winners.length);
+
+  // 3. Transfer to each winner via Stripe Connect
+  for (const winner of winners) {
+    try {
+      await stripe.transfers.create({
+        amount: perWinner,
+        currency: 'usd',
+        destination: winner.users.stripe_account_id,
+        metadata: { challengeId, userId: winner.user_id },
+      });
+
+      // Update wallet
+      await supabase.rpc('credit_wallet', {
+        p_user_id: winner.user_id,
+        p_amount_cents: perWinner,
+        p_challenge_id: challengeId,
+        p_type: 'winnings',
+      });
+    } catch (err) {
+      // Log but continue to pay other winners — don't let one failure block all
+      console.error(`Payout failed for user ${winner.user_id}:`, err);
+      job.log(`Failed to pay ${winner.user_id}: ${err.message}`);
+    }
+  }
+}, {
+  connection: redis,
+  concurrency: 5,              // process 5 payout jobs simultaneously
+  removeOnComplete: { count: 100 },
+  removeOnFail: { count: 200 },
+});
+
+worker.on('failed', (job, err) => {
+  console.error(`Job ${job?.id} failed:`, err);
+  // Alert via PagerDuty for payout failures — money is involved
+});
+```
+
+Schedule payouts with pg_cron (Supabase dashboard → Extensions → pg_cron):
+```sql
+-- Run every hour, enqueue payout jobs for challenges that just ended
+select cron.schedule(
+  'enqueue-payouts',
+  '0 * * * *',
+  $$
+  select net.http_post(
+    url := current_setting('app.worker_url') || '/enqueue-payouts',
+    body := json_build_object('timestamp', now())::text
+  )
+  from challenges
+  where status = 'active'
+    and end_date < now()
+    and payout_queued = false;
+  $$
+);
+```
+
+---
+
+### 3.3 Screenshot Upload Safety
+
+Create `supabase/functions/upload-screenshot/index.ts`:
+```typescript
+serve(async (req) => {
+  const formData = await req.formData();
+  const file = formData.get('screenshot') as File;
+  const participantId = formData.get('participantId') as string;
+
+  // Validate file
+  if (!file) return new Response('No file', { status: 400 });
+  if (file.size > 5 * 1024 * 1024) return new Response('File too large (max 5MB)', { status: 413 });
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    return new Response('Invalid file type', { status: 415 });
+  }
+
+  // Upload to private bucket (not public — requires auth to view)
+  const fileName = `${participantId}/${Date.now()}.jpg`;
+  const { error } = await supabase.storage
+    .from('checkin-screenshots')
+    .upload(fileName, file, { contentType: file.type, upsert: false });
+
+  if (error) return new Response(JSON.stringify({ error }), { status: 500 });
+
+  return new Response(JSON.stringify({ path: fileName }), { status: 200 });
+});
+```
+
+Storage bucket policy (Supabase dashboard):
+```sql
+-- Users can only upload to their own folder
+create policy "Users upload own screenshots" on storage.objects
+  for insert with check (
+    bucket_id = 'checkin-screenshots'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+-- Only the uploader and admins can view
+create policy "Private screenshots" on storage.objects
+  for select using (
+    bucket_id = 'checkin-screenshots'
+    and (auth.uid()::text = (storage.foldername(name))[1] or is_admin())
+  );
+
+-- Auto-delete screenshots after 7 days (via lifecycle rule in Supabase dashboard)
+```
+
+---
+
+## LAYER 4 — DATABASE: INDEXES + RLS + POOLING
+
+### 4.1 Critical Indexes
+
+Create migration `supabase/migrations/20240101_performance_indexes.sql`:
+```sql
+-- challenges: most common queries
+create index if not exists idx_challenges_status_pool
+  on challenges(status, prize_pool_cents desc)
+  where status = 'active';
+
+create index if not exists idx_challenges_start_date
+  on challenges(start_date)
+  where status = 'upcoming';
+
+create index if not exists idx_challenges_end_date
+  on challenges(end_date)
+  where status = 'active';
+
+-- participants: check-in lookups
+create index if not exists idx_participants_challenge_user
+  on challenge_participants(challenge_id, user_id);
+
+create index if not exists idx_participants_user_active
+  on challenge_participants(user_id, status)
+  where status = 'active';
+
+-- checkins: daily uniqueness check
+create index if not exists idx_checkins_participant_date
+  on daily_checkins(participant_id, checkin_date desc);
+
+-- leaderboard
+create index if not exists idx_leagues_user_week
+  on user_leagues(week_start, clean_days_this_week desc);
+
+-- transactions: wallet history
+create index if not exists idx_transactions_user_created
+  on transactions(user_id, created_at desc);
+
+-- full text search for users
+create index if not exists idx_users_username_trgm
+  on users using gin(username gin_trgm_ops);
+-- Also run: create extension if not exists pg_trgm;
+```
+
+---
+
+### 4.2 Row Level Security (RLS)
+
+Enable RLS on every table. Add these policies:
+```sql
+-- CHALLENGES: anyone can read public, only creator can update
+alter table challenges enable row level security;
+
+create policy "Anyone reads public challenges"
+  on challenges for select
+  using (type = 'public' or creator_id = auth.uid() or
+         id in (select challenge_id from challenge_participants where user_id = auth.uid()));
+
+create policy "Creator updates own challenge"
+  on challenges for update
+  using (creator_id = auth.uid());
+
+-- PARTICIPANTS: only own row
+alter table challenge_participants enable row level security;
+
+create policy "Users read own participation"
+  on challenge_participants for select
+  using (user_id = auth.uid() or
+         challenge_id in (select id from challenges where creator_id = auth.uid()));
+
+create policy "Users insert own participation"
+  on challenge_participants for insert
+  with check (user_id = auth.uid());
+
+-- WALLETS: strict — only own wallet
+alter table wallets enable row level security;
+
+create policy "Users access own wallet"
+  on wallets for all
+  using (user_id = auth.uid());
+
+-- TRANSACTIONS: only own transactions
+alter table transactions enable row level security;
+
+create policy "Users read own transactions"
+  on transactions for select
+  using (user_id = auth.uid());
+
+-- CHECKINS: only own checkins or challenge creator
+alter table daily_checkins enable row level security;
+
+create policy "Participants access own checkins"
+  on daily_checkins for all
+  using (
+    participant_id in (
+      select id from challenge_participants where user_id = auth.uid()
+    )
+  );
+```
+
+---
+
+### 4.3 Connection Pooling (PgBouncer)
+
+In Supabase dashboard → Project Settings → Database → Connection Pooling:
+- Mode: **Transaction** (not Session — Transaction mode handles 1M users efficiently)
+- Pool size: 15 (Supabase default is fine; increase to 25 for paid plan)
+- Max client connections: 100
+
+Update `lib/supabase.ts` to use the pooled connection string:
+```typescript
+import { createClient } from '@supabase/supabase-js';
+
+// Use the pooler URL (port 6543) NOT the direct connection (port 5432)
+// Pooler URL is in Supabase dashboard → Settings → Database → Connection Pooling
+export const supabase = createClient(
+  process.env.EXPO_PUBLIC_SUPABASE_URL!,
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!,
+  {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+    },
+    realtime: {
+      params: {
+        eventsPerSecond: 10, // throttle Realtime events — prevents flooding
+      },
+    },
+  }
+);
+```
+
+---
+
+### 4.4 Materialized View for Leaderboard
+
+A live leaderboard query on 1M users is too slow. Use a materialized view refreshed every 5 minutes:
+
+```sql
+create materialized view leaderboard_weekly as
+select
+  u.id as user_id,
+  u.username,
+  u.avatar_url,
+  ul.league,
+  ul.clean_days_this_week,
+  coalesce(sum(t.amount_cents) filter (where t.type = 'winnings'), 0) as total_earned_cents,
+  rank() over (order by ul.clean_days_this_week desc) as rank
+from users u
+join user_leagues ul on ul.user_id = u.id and ul.week_start = date_trunc('week', now())
+left join transactions t on t.user_id = u.id
+group by u.id, u.username, u.avatar_url, ul.league, ul.clean_days_this_week;
+
+create unique index on leaderboard_weekly(user_id);
+
+-- Refresh every 5 minutes via pg_cron:
+select cron.schedule('refresh-leaderboard', '*/5 * * * *',
+  'refresh materialized view concurrently leaderboard_weekly');
+```
+
+---
+
+### 4.5 Partition Transactions Table
+
+When transactions hit 10M+ rows, partition by month:
+```sql
+-- Run this when you reach 5M+ rows (document in README as a future step)
+create table transactions_partitioned (
+  like transactions including all
+) partition by range (created_at);
+
+create table transactions_2025_01 partition of transactions_partitioned
+  for values from ('2025-01-01') to ('2025-02-01');
+
+create table transactions_2025_02 partition of transactions_partitioned
+  for values from ('2025-02-01') to ('2025-03-01');
+-- Continue monthly...
+```
+
+---
+
+## LAYER 5 — OBSERVABILITY
+
+### 5.1 Upstash Redis for Caching
+
+Install:
+```bash
+npm install @upstash/redis
+```
+
+Create `lib/cache.ts`:
+```typescript
+import { Redis } from '@upstash/redis';
+
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_URL!,
+  token: process.env.UPSTASH_REDIS_TOKEN!,
+});
+
+// Cache with automatic expiry
+export const cache = {
+  get: async <T>(key: string): Promise<T | null> => {
+    return await redis.get<T>(key);
+  },
+
+  set: async (key: string, value: any, ttlSeconds: number) => {
+    await redis.setex(key, ttlSeconds, value);
+  },
+
+  del: async (key: string) => {
+    await redis.del(key);
+  },
+
+  // Atomic increment — for prize pool live counter
+  incr: async (key: string, by: number = 1) => {
+    return await redis.incrby(key, by);
+  },
+};
+
+// Cache keys to use:
+// cache.set(`challenge:${id}:pool`, prizePoolCents, 30)     → prize pool, 30s TTL
+// cache.set(`leaderboard:global:${page}`, data, 300)        → leaderboard page, 5m TTL
+// cache.set(`user:${id}:profile`, profile, 600)             → user profile, 10m TTL
+// cache.set(`challenge:list:active:${page}`, data, 60)      → challenge list, 1m TTL
+```
+
+Cache in Edge Functions — always check cache first:
+```typescript
+// In get-challenges Edge Function:
+const cacheKey = `challenges:active:page:${page}`;
+const cached = await cache.get(cacheKey);
+if (cached) return new Response(JSON.stringify(cached), { headers: { 'X-Cache': 'HIT' } });
+
+const data = await supabase.from('challenges')...;
+await cache.set(cacheKey, data, 60); // cache for 1 minute
+
+return new Response(JSON.stringify(data), { headers: { 'X-Cache': 'MISS' } });
+```
+
+Invalidate cache when data changes:
+```typescript
+// After joining a challenge, invalidate that challenge's cached data:
+await cache.del(`challenge:${challengeId}:pool`);
+await cache.del(`challenges:active:page:1`); // first page most likely affected
+```
+
+---
+
+### 5.2 Performance Monitoring (Datadog)
+
+Add to every Edge Function:
+```typescript
+// Measure execution time of every function
+const start = Date.now();
+// ... function logic ...
+const duration = Date.now() - start;
+
+// Log structured metric
+console.log(JSON.stringify({
+  metric: 'edge_function_duration_ms',
+  function: 'join-challenge',
+  duration,
+  userId,
+  status: error ? 'error' : 'success',
+  timestamp: new Date().toISOString(),
+}));
+```
+
+Set up Datadog log drain in Supabase:
+- Supabase Dashboard → Settings → Log Drains → Add Drain
+- Destination: Datadog
+- Source: All logs
+
+Create Datadog monitors (document in README):
+```
+1. Error rate > 1% on any Edge Function → PagerDuty alert
+2. p95 response time > 2000ms → Slack alert
+3. Failed payout job → PagerDuty alert (immediate — money involved)
+4. DB connection pool > 80% full → Slack alert
+5. Redis memory > 80% → Slack alert
+6. Stripe webhook failures → PagerDuty alert
+```
+
+---
+
+### 5.3 Health Check Endpoint
+
+Create `supabase/functions/health/index.ts`:
+```typescript
+serve(async () => {
+  const checks = {
+    database: false,
+    redis: false,
+    stripe: false,
+    timestamp: new Date().toISOString(),
+  };
+
+  try {
+    await supabase.from('challenges').select('id').limit(1);
+    checks.database = true;
+  } catch {}
+
+  try {
+    await redis.ping();
+    checks.redis = true;
+  } catch {}
+
+  try {
+    await stripe.customers.list({ limit: 1 });
+    checks.stripe = true;
+  } catch {}
+
+  const allHealthy = Object.values(checks).every(v => v === true || typeof v === 'string');
+  const status = allHealthy ? 200 : 503;
+
+  return new Response(JSON.stringify(checks), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+});
+```
+
+Configure Uptime Robot (free):
+- Monitor `https://[project].supabase.co/functions/v1/health` every 5 minutes
+- Alert via email + SMS if status != 200
+
+---
+
+### 5.4 Stripe Webhook Security
+
+Create `supabase/functions/stripe-webhook/index.ts`:
+```typescript
+serve(async (req) => {
+  const body = await req.text();
+  const sig = req.headers.get('stripe-signature')!;
+
+  let event;
+  try {
+    // ALWAYS verify the webhook signature — prevents spoofed events
+    event = stripe.webhooks.constructEvent(
+      body,
+      sig,
+      Deno.env.get('STRIPE_WEBHOOK_SECRET')!
+    );
+  } catch (err) {
+    return new Response(`Webhook error: ${err.message}`, { status: 400 });
+  }
+
+  // Handle events idempotently
+  switch (event.type) {
+    case 'payment_intent.succeeded':
+      // Payment confirmed — activate participation
+      await activateParticipation(event.data.object.metadata.challengeId, event.data.object.metadata.userId);
+      break;
+
+    case 'payment_intent.payment_failed':
+      // Payment failed — remove pending participation
+      await removePendingParticipation(event.data.object.metadata.challengeId, event.data.object.metadata.userId);
+      break;
+
+    case 'transfer.failed':
+      // Payout to winner failed — notify admin
+      await notifyAdminPayoutFailed(event.data.object);
+      break;
+  }
+
+  return new Response(JSON.stringify({ received: true }), { status: 200 });
+});
+```
+
+---
+
+## ENV VARIABLES CHECKLIST
+
+Add all of these to `.env` (local) and Supabase Edge Function secrets:
+```
+# Supabase
+EXPO_PUBLIC_SUPABASE_URL=
+EXPO_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+
+# Stripe
+EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+
+# Upstash Redis
+UPSTASH_REDIS_URL=
+UPSTASH_REDIS_TOKEN=
+
+# Sentry
+EXPO_PUBLIC_SENTRY_DSN=
+
+# Worker
+WORKER_URL=     # URL of your Railway/Render worker service
+
+# PagerDuty
+PAGERDUTY_SERVICE_KEY=
+```
+
+---
+
+## BUILD ORDER
+
+Do these in strict order — each depends on the previous:
+
+1. Set up Sentry (install + init + ErrorBoundary)
+2. Set up Upstash Redis (create account, get credentials)
+3. Create `lib/apiClient.ts` with retry + timeout
+4. Set up React Query (QueryClient + QueryClientProvider)
+5. Run all database migrations (indexes + RLS + materialized view)
+6. Update `lib/supabase.ts` to use pooled connection
+7. Create rate limiter (`_shared/rateLimit.ts`)
+8. Add rate limiting to all Edge Functions
+9. Add Redis caching to all read Edge Functions
+10. Rewrite join-challenge as idempotent + atomic
+11. Set up payout worker (BullMQ + Redis + pg_cron)
+12. Secure screenshot upload (size limit + type check + private bucket)
+13. Create health check endpoint
+14. Set up Uptime Robot monitor
+15. Configure Datadog log drain + monitors
+16. Wire up Stripe webhook with signature verification
+17. Update all FlatLists with performance props
+18. Add memory cleanup to all Realtime subscriptions
+19. Set up offline queue (`lib/offlineQueue.ts`)
+20. Test: simulate 100 concurrent users with k6 or Artillery
+
+---
+
+## LOAD TEST AFTER IMPLEMENTING
+
+Install k6 and run this after completing all steps:
+```javascript
+// k6_test.js — run with: k6 run k6_test.js
+import http from 'k6/http';
+import { sleep, check } from 'k6';
+
+export const options = {
+  stages: [
+    { duration: '2m', target: 100 },   // ramp up to 100 users
+    { duration: '5m', target: 1000 },  // ramp to 1000 users
+    { duration: '2m', target: 0 },     // ramp down
+  ],
+  thresholds: {
+    http_req_duration: ['p(95)<2000'], // 95% of requests under 2s
+    http_req_failed: ['rate<0.01'],    // less than 1% errors
+  },
+};
+
+export default function () {
+  const res = http.get('https://[project].supabase.co/functions/v1/get-challenges?page=1');
+  check(res, { 'status 200': (r) => r.status === 200 });
+  sleep(1);
+}
+```
+
+Target: p95 < 2s, error rate < 1%, zero crashes under 1000 concurrent users.

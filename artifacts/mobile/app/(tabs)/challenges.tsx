@@ -73,6 +73,10 @@ export default function Challenges() {
         keyExtractor={(c) => c.id}
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + (Platform.OS === 'web' ? 34 : 80) }]}
         showsVerticalScrollIndicator={false}
+        removeClippedSubviews={Platform.OS !== 'web'}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        initialNumToRender={8}
         ListHeaderComponent={
           <>
             <View style={{ height: topPad + 20 }} />
