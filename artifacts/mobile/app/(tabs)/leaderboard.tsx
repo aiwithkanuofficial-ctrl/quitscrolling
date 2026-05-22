@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
@@ -76,20 +75,18 @@ export default function Leaderboard() {
           </>
         }
         renderItem={({ item, index }) => (
-          <Animated.View entering={FadeInDown.delay(index * 60).springify()}>
-            <Card style={[styles.rankRow]} active={item.isMe} padding={12}>
-              <RankMedal rank={item.rank} />
-              <Avatar name={item.displayName} size="md" ring={item.isMe} />
-              <View style={styles.rankInfo}>
-                <Heading>{item.displayName}</Heading>
-                <Caption style={{ marginTop: 2 }}>@{item.username}</Caption>
-              </View>
-              <View style={styles.rankRight}>
-                <MonoSm style={{ color: colors.lime }}>{item.days} days</MonoSm>
-                <Caption style={{ marginTop: 2 }}>${(item.earned / 100).toFixed(0)}</Caption>
-              </View>
-            </Card>
-          </Animated.View>
+          <Card style={[styles.rankRow]} active={item.isMe} padding={12}>
+            <RankMedal rank={item.rank} />
+            <Avatar name={item.displayName} size="md" ring={item.isMe} />
+            <View style={styles.rankInfo}>
+              <Heading>{item.displayName}</Heading>
+              <Caption style={{ marginTop: 2 }}>@{item.username}</Caption>
+            </View>
+            <View style={styles.rankRight}>
+              <MonoSm style={{ color: colors.lime }}>{item.days} days</MonoSm>
+              <Caption style={{ marginTop: 2 }}>${(item.earned / 100).toFixed(0)}</Caption>
+            </View>
+          </Card>
         )}
         ListFooterComponent={
           <View style={{ marginTop: spacing.md }}>
